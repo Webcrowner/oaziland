@@ -298,6 +298,12 @@ GOOGLE_CLOUD_VISION_API_KEY = env('GOOGLE_CLOUD_VISION_API_KEY', default='')
 MODERATION_FLAG_UNSCANNED_VIDEOS = env.bool('MODERATION_FLAG_UNSCANNED_VIDEOS', default=True)
 # The longest video the short-video feed accepts, in seconds (uploads.services.LENGTH_LIMITED_VIDEO_FOLDERS).
 FEED_VIDEO_MAX_SECONDS = env.int('FEED_VIDEO_MAX_SECONDS', default=180)
+# Downloaded videos carry the Oaziland watermark (social/video_download.py). The ffmpeg that burns it in is the
+# bundled imageio-ffmpeg binary unless FFMPEG_BINARY points at another one; watermarked copies are cached on disk,
+# outside the publicly served MEDIA_ROOT.
+FFMPEG_BINARY = env('FFMPEG_BINARY', default='')
+VIDEO_DOWNLOAD_DIR = env('VIDEO_DOWNLOAD_DIR', default=str(BASE_DIR / 'private_media' / 'video_downloads'))
+VIDEO_DOWNLOAD_TIMEOUT_SECONDS = env.int('VIDEO_DOWNLOAD_TIMEOUT_SECONDS', default=540)
 # Lets uploads.services.is_platform_media_url recognise files stored on Cloudinary.
 CLOUDINARY_CLOUD_NAME = env('CLOUDINARY_CLOUD_NAME', default='')
 
@@ -369,10 +375,13 @@ REST_FRAMEWORK = {
         'videos': '3000/hour',
         # Creating things people see: a new account can't flood the feed or fill the storage.
         'post_create': '30/hour',
+        # Each download is a server-side re-encode with the watermark (cached afterwards), so it is kept modest.
+        'video_downloads': '30/hour',
         'comment_create': '120/hour',
         'media_upload': '80/hour',
         'job_create': '20/hour',
         'job_apply': '30/hour',
+        'job_view': '600/hour',
         # Sending and guessing one-time codes.
         'otp': '30/hour',
         # Anonymous page-view pings from the website (visitor analytics).

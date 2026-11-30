@@ -7,6 +7,7 @@ import { IconCar, IconClock, IconCompass, IconCreditCard, IconMapPin, IconShield
 import { OaziGoProvider, useOaziGo } from "./OaziGoProvider";
 import OaziGoHero from "./OaziGoHero";
 import DriverLocationSharer from "./DriverLocationSharer";
+import DriverSosButton from "./DriverSosButton";
 import RideOfferBanner from "./RideOfferBanner";
 import { cardCls } from "./styles";
 
@@ -104,6 +105,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       )}
       {children}
       <DriverLocationSharer />
+      {isVerifiedDriver && <DriverSosButton />}
       <RideOfferBanner />
     </main>
     </div>

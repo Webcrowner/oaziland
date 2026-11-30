@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { searchGuestHouses, createGuestHouse, addGuestHousePhoto, listQuarters, type GuestHouse, type Quarter, type MediaUploadResult } from "@/lib/api";
+import { searchGuestHouses, createGuestHouse, addGuestHousePhoto, listQuarters, getMyProfile, type GuestHouse, type Quarter, type MediaUploadResult } from "@/lib/api";
 import QuarterOptions from "@/components/QuarterOptions";
 import MissingAreaRequest from "@/components/MissingAreaRequest";
 import PageHeader from "@/components/ui/PageHeader";
@@ -13,6 +13,8 @@ import MediaThumbs from "@/components/MediaThumbs";
 import DirectChatButton from "@/components/DirectChatButton";
 import { Link } from "@/i18n/navigation";
 import InterestCaptureModal from "@/components/InterestCaptureModal";
+import RoomTypeDraftsFields, { newRoomTypeDraft, roomTypeDraftsPayload, type RoomTypeDraft } from "@/components/RoomTypeDraftsFields";
+import PostedNotice from "@/components/PostedNotice";
 import {
   IconHome,
   IconMapPin,
@@ -85,13 +87,14 @@ export default function GuestHousesPage() {
   const [isCoastalLeisure, setIsCoastalLeisure] = useState(false);
   const [finishLevel, setFinishLevel] = useState("STANDARD");
   const [houseName, setHouseName] = useState("");
-  const [roomName, setRoomName] = useState("");
-  const [roomRate, setRoomRate] = useState("");
-  const [roomCount, setRoomCount] = useState("1");
-  const [roomCapacity, setRoomCapacity] = useState("2");
+  const [isAgent, setIsAgent] = useState(false);
+  const [landlord, setLandlord] = useState("");
+  const [roomDrafts, setRoomDrafts] = useState<RoomTypeDraft[]>([newRoomTypeDraft()]);
+  const [posted, setPosted] = useState(false);
   const [gpsCoords, setGpsCoords] = useState<GpsValue>(EMPTY_GPS);
   const [media, setMedia] = useState<MediaUploadResult[]>([]);
   const [submitStatus, setSubmitStatus] = useState<"idle" | "submitting" | "error">("idle");
+  const [submitError, setSubmitError] = useState("");
 
   // Customer-facing lead capture on showcase (preview) cards - these
   // aren't real bookable stays yet, so the primary card action must
@@ -117,6 +120,9 @@ export default function GuestHousesPage() {
         setQuarters(data);
       })
       .catch(() => {});
+    // Agents can list a guest house for a landlord, so the form shows them the landlord field.
+    const token = localStorage.getItem("access_token");
+    if (token) getMyProfile(token).then((p) => setIsAgent(p.is_agent)).catch(() => {});
   }, [load]);
 
   const filteredGuestHouses = useMemo(() => {
@@ -135,13 +141,12 @@ export default function GuestHousesPage() {
       return;
     }
     setSubmitStatus("submitting");
+    setSubmitError("");
     try {
       const guestHouse = await createGuestHouse(
         {
-          quarter: quarterId, name: houseName.trim(), is_coastal_leisure: isCoastalLeisure, finish_level: finishLevel,
-          room_types: roomRate
-            ? [{ name: roomName.trim() || t("defaultRoomName"), category: "STANDARD", capacity: Number(roomCapacity), base_rate_xaf: roomRate, room_count: Number(roomCount) }]
-            : [],
+          quarter: quarterId, name: houseName.trim(), landlord: isAgent ? landlord.trim() || undefined : undefined, is_coastal_leisure: isCoastalLeisure, finish_level: finishLevel,
+          room_types: roomTypeDraftsPayload(roomDrafts, { optional: true, defaultName: t("defaultRoomName") }) as { name: string; category: string; capacity: number; base_rate_xaf: string; room_count: number }[],
           latitude: gpsCoords.latitude ?? undefined, longitude: gpsCoords.longitude ?? undefined,
         },
         token
@@ -150,13 +155,15 @@ export default function GuestHousesPage() {
       setShowForm(false);
       setIsCoastalLeisure(false);
       setHouseName("");
-      setRoomName("");
-      setRoomRate("");
-      setRoomCount("1");
+      setLandlord("");
+      setRoomDrafts([newRoomTypeDraft()]);
       setGpsCoords(EMPTY_GPS);
       setMedia([]);
+      setPosted(true);
       load();
-    } catch {
+    } catch (err) {
+      // The server explains what to fix (e.g. a bad price); a raw JSON dump is not useful to show.
+      setSubmitError(err instanceof Error && !err.message.startsWith("{") ? err.message : "");
       setSubmitStatus("error");
       return;
     }
@@ -170,7 +177,7 @@ export default function GuestHousesPage() {
         subtitle={t("subtitle")}
         action={
           <Button
-            onClick={() => setShowForm(!showForm)}
+            onClick={() => { setShowForm(!showForm); setPosted(false); }}
             className="flex items-center gap-1.5 shadow-md shadow-amber-500/20"
           >
             <span>{showForm ? t("cancel") : `+ ${t("listYourGuestHouse")}`}</span>
@@ -263,6 +270,17 @@ export default function GuestHousesPage() {
         </div>
       </div>
 
+      {posted && !showForm && (
+        <PostedNotice
+          title={t("postedTitle")}
+          body={t("postedBody")}
+          ctaLabel={t("postedCta")}
+          href="/host-dashboard"
+          onDismiss={() => setPosted(false)}
+          dismissLabel={t("dismiss")}
+        />
+      )}
+
       {/* ================= ELEVATED GUEST HOUSE CREATION FORM ================= */}
       {showForm && (
         <div className="border border-slate-200/80 rounded-2xl p-6 sm:p-8 bg-white mb-10 shadow-xl shadow-slate-200/50 animate-rise-in">
@@ -285,6 +303,15 @@ export default function GuestHousesPage() {
               </label>
               <input id="gh-name" required maxLength={200} value={houseName} onChange={(e) => setHouseName(e.target.value)} placeholder={t("namePlaceholder")} className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500" />
             </div>
+            {isAgent && (
+              <div className="md:col-span-2">
+                <label htmlFor="gh-landlord" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                  {t("landlordLabel")}
+                </label>
+                <input id="gh-landlord" maxLength={150} value={landlord} onChange={(e) => setLandlord(e.target.value)} placeholder={t("landlordPlaceholder")} className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500" />
+                <p className="mt-1.5 text-[11px] text-slate-500">{t("landlordHint")}</p>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
                 Location Quarter <span className="text-red-500">*</span>
@@ -330,27 +357,10 @@ export default function GuestHousesPage() {
             </div>
 
             <div className="md:col-span-2 border-t border-slate-100 pt-4">
-              <h4 className="text-sm font-bold text-slate-900">{t("firstRoomTitle")}</h4>
-              <p className="text-xs text-slate-500 mt-0.5">{t("firstRoomHint")}</p>
+              <h4 className="text-sm font-bold text-slate-900">{t("roomTypesTitle")}</h4>
+              <p className="text-xs text-slate-500 mt-0.5">{t("roomTypesHint")}</p>
             </div>
-            <div className="md:col-span-2">
-              <label htmlFor="gh-room-name" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">{t("roomNameLabel")}</label>
-              <input id="gh-room-name" maxLength={120} value={roomName} onChange={(e) => setRoomName(e.target.value)} placeholder={t("roomNamePlaceholder")} className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500" />
-            </div>
-            <div>
-              <label htmlFor="gh-room-rate" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">{t("roomRateLabel")}</label>
-              <input id="gh-room-rate" type="number" min={1} step={1} value={roomRate} onChange={(e) => setRoomRate(e.target.value)} className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500" />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="gh-room-count" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">{t("roomCountLabel")}</label>
-                <input id="gh-room-count" type="number" min={1} max={500} required={Boolean(roomRate)} value={roomCount} onChange={(e) => setRoomCount(e.target.value)} className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500" />
-              </div>
-              <div>
-                <label htmlFor="gh-room-capacity" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">{t("roomCapacityLabel")}</label>
-                <input id="gh-room-capacity" type="number" min={1} max={20} required={Boolean(roomRate)} value={roomCapacity} onChange={(e) => setRoomCapacity(e.target.value)} className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500" />
-              </div>
-            </div>
+            <RoomTypeDraftsFields className="md:col-span-2" idPrefix="gh-room" optional drafts={roomDrafts} onChange={setRoomDrafts} />
 
             <LocationCapture className="md:col-span-2" value={gpsCoords} onChange={setGpsCoords} />
 
@@ -372,7 +382,7 @@ export default function GuestHousesPage() {
             </div>
 
             {submitStatus === "error" && (
-              <p className="text-red-600 text-xs md:col-span-2 font-medium">{t("submitFailed")}</p>
+              <p className="text-red-600 text-xs md:col-span-2 font-medium">{submitError || t("submitFailed")}</p>
             )}
 
             <div className="md:col-span-2 flex gap-3 pt-2">

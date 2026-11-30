@@ -26,8 +26,10 @@ def _snippet(text: str, limit: int = 160) -> str:
 
 def _hide_place(place) -> str:
     # deleted_at alone hides it; "verified" is left alone so the place doesn't land in the verification queue.
+    # A take-down by support is never reversible by the owner, even if they had also taken the place down themselves.
     place.deleted_at = timezone.now()
-    place.save(update_fields=["deleted_at"])
+    place.unlisted_by_owner = False
+    place.save(update_fields=["deleted_at", "unlisted_by_owner"])
     return "hidden"
 
 

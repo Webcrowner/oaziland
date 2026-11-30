@@ -6,6 +6,7 @@ import { Link, useRouter, usePathname } from "@/i18n/navigation";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { getMyProfile, devSwitchRole, type UserProfile } from "@/lib/api";
 import { currentPath, loginHref } from "@/lib/authRedirect";
+import { dashboardHrefFor } from "@/lib/roles";
 import { disablePush } from "@/lib/push";
 import { NavCelebrationDarkIcon, NavChatIcon, NavHotelIcon } from "@/components/navIcons";
 import {
@@ -39,12 +40,7 @@ const SHOW_DEV_ROLES = process.env.NODE_ENV === "development";
 function primaryDashboardHref(profile: UserProfile | null, devRole: string | null): string {
   const override = DEV_ROLES.find((r) => r.role === devRole);
   if (override) return override.href;
-  if (profile?.is_agent) return "/dashboard";
-  if (profile?.is_landlord) return "/landlord-portfolio";
-  if (profile?.is_technician) return "/technician-dashboard";
-  if (profile?.is_driver) return "/driver-dashboard";
-  if (profile?.is_student) return "/student-dashboard";
-  return "/renter-dashboard";
+  return dashboardHrefFor(profile);
 }
 
 /**
@@ -200,7 +196,7 @@ export default function SidebarFrame({ sidebar, children }: SidebarFrameProps) {
             aria-expanded={exploreOpen}
             className="w-full flex items-center justify-between px-3 py-1 text-xs font-extrabold uppercase tracking-widest text-slate-500 hover:text-slate-300"
           >
-            <span>Explore Oaziland</span>
+            <span>{t("exploreOaziland")}</span>
             <IconChevronRight size={12} className={`transition-transform ${exploreOpen ? "rotate-90" : ""}`} />
           </button>
           {exploreOpen &&
@@ -235,7 +231,7 @@ export default function SidebarFrame({ sidebar, children }: SidebarFrameProps) {
         <div className="grid grid-cols-3 gap-1.5">
           <Link href="/messages" className={`${actionClass} gap-1.5`}>
             <NavChatIcon size={15} />
-            <span>Messages</span>
+            <span>{t("messages")}</span>
           </Link>
           <Link href="/account" className={actionClass}>
             {t("myAccount")}

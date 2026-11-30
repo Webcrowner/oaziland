@@ -20,6 +20,7 @@ export interface ReelSlideProps {
   onOpenComments: (post: ReelPost) => void;
   onShare: (post: ReelPost) => void;
   onOpenMore: (post: ReelPost) => void;
+  onOpenInsights: (post: ReelPost, tab: "overview" | "likes") => void;
   onTagPress: (tag: string) => void;
   onOpenListing: (listingId: string) => void;
 }
@@ -125,11 +126,17 @@ export default function ReelSlide(props: ReelSlideProps) {
         <RailButton glyph={post.is_saved ? "🔖" : "📑"} label={t("videos.save")} onPress={() => props.onSave(post)} highlighted={post.is_saved} />
         <RailButton glyph="↗" label={t("videos.share")} count={compactCount(post.share_count)} onPress={() => props.onShare(post)} />
         <RailButton glyph={muted ? "🔇" : "🔊"} label={muted ? t("videos.unmute") : t("videos.mute")} onPress={props.onToggleMute} />
+        {post.is_mine && <RailButton glyph="📊" label={t("videos.insights")} onPress={() => props.onOpenInsights(post, "overview")} />}
         <RailButton glyph="⋯" label={t("videos.more")} onPress={() => props.onOpenMore(post)} />
       </View>
 
       <View style={styles.info} pointerEvents="box-none">
         <Text style={styles.author}>@{post.author_username || post.author_name}{post.is_verified_creator ? "  ✔" : ""}</Text>
+        {post.is_mine && (
+          <TouchableOpacity onPress={() => props.onOpenInsights(post, "likes")} accessibilityRole="button">
+            <Text style={styles.whoLiked}>{t("videos.seeWhoLiked")} ›</Text>
+          </TouchableOpacity>
+        )}
         {post.caption ? <Text style={styles.caption} numberOfLines={3}>{post.caption}</Text> : null}
         {post.tag_names.length > 0 && (
           <Text style={styles.tags} numberOfLines={1}>
@@ -171,6 +178,7 @@ const styles = StyleSheet.create({
   info: { position: "absolute", left: 14, right: 84, bottom: 28 },
   author: { color: "#fff", fontWeight: "800", fontSize: 15, marginBottom: 4, textShadowColor: "rgba(0,0,0,0.7)", textShadowRadius: 3 },
   caption: { color: "#fff", fontSize: 14, marginBottom: 4, textShadowColor: "rgba(0,0,0,0.7)", textShadowRadius: 3 },
+  whoLiked: { color: "#FCD34D", fontSize: 12, fontWeight: "700", marginBottom: 4, textShadowColor: "rgba(0,0,0,0.7)", textShadowRadius: 3 },
   tags: { color: "#FCD34D", fontSize: 13, fontWeight: "700", marginBottom: 8 },
   listingCard: { flexDirection: "row", alignItems: "center", backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 12, padding: 10, gap: 8 },
   listingKind: { color: "#8A6D14", fontSize: 11, fontWeight: "700", textTransform: "uppercase" },

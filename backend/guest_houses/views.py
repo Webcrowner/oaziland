@@ -7,25 +7,26 @@ PaymentEscrow flow as everything else, with the guest_houses app only
 adding the operational layer (channel sync, verification, splits) on
 top.
 
-GuestHouseLodgeViewSet is no longer ReadOnlyModelViewSet â€” the real
-gap this closes: no real owner could ever list their own property.
-No verification gate (unlike Hotel/Venue) â€” matches the model's own
-real fields.
+GuestHouseLodgeViewSet: anyone with submitted KYC can list a guest house, and an agent can list one for a landlord
+(the landlord stays the owner and is paid; the agent manages the rooms until the owner removes them). A new guest
+house is reviewed by an Oaziland admin before the public can see or book it, like a hotel.
 """
+from django.db.models import Q
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
-from oaziland.permissions import IsKycVerified
+from oaziland.permissions import IsAdminRole, IsKycVerified
 from property.models import GuestHouseLodge, PropertyAssetPhoto
 from .serializers import GuestHouseLodgeSerializer, GuestHouseLodgeCreateSerializer
 from .services import get_host_dashboard_summary
-from hotels.room_type_views import MineListMixin, RoomTypeActionsMixin, room_type_error
+from hotels.room_type_views import MineListMixin, RoomTypeActionsMixin, can_manage_place, room_type_error
+from property.listing_state import ListingStateActionsMixin
 
 GUEST_HOUSE_PREFETCH = ("asset_photos", "room_types__photos", "room_types__rooms", "rooms")
 
 
-class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
+class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, ListingStateActionsMixin, viewsets.ModelViewSet):
     """Rooms are booked through the hotel room-type engine (see hotels.room_type_views): the owner sets up room
     types here, guests check availability here and reserve through /api/reservations/."""
     serializer_class = GuestHouseLodgeSerializer
@@ -37,26 +38,40 @@ class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.Model
     def get_permissions(self):
         # Listing a property (a real financial/legal commitment) needs
         # real identity verification, same as property/hotel/venue
-        # listings â€” browsing stays completely open to anyone.
+        # listings, while browsing stays completely open to anyone.
         if self.action == "create":
             return [IsKycVerified()]
+        if self.action in ("verify", "unverify"):
+            return [IsAdminRole()]
         if self.action == "my_dashboard":
             return [permissions.IsAuthenticated()]
         return super().get_permissions()
 
     def mine_queryset(self, user):
-        return GuestHouseLodge.objects.filter(owner=user).select_related("owner__agent_profile", "quarter").prefetch_related(*GUEST_HOUSE_PREFETCH).order_by("-created_at")
+        return GuestHouseLodge.objects.filter(Q(owner=user) | Q(listed_by=user)).select_related("owner__agent_profile", "listed_by", "quarter").prefetch_related(*GUEST_HOUSE_PREFETCH).order_by("-created_at")
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return GuestHouseLodge.objects.none()
         if self.wants_mine():
             return super().get_queryset()
+        user = self.request.user
+        is_admin = user.is_authenticated and hasattr(user, "admin_profile")
+        everything = GuestHouseLodge.objects.select_related("owner__agent_profile", "listed_by", "quarter").prefetch_related(*GUEST_HOUSE_PREFETCH).order_by("-created_at")
+        if is_admin:
+            # The review queue asks for only the guest houses still waiting, so they aren't buried past page 1.
+            if self.action == "list" and self.request.query_params.get("verified") == "false":
+                return everything.filter(verified=False)
+            return everything
+        # Everyone else sees reviewed guest houses; owners and their agents also see their own while it is waiting.
+        visible = Q(verified=True, deleted_at__isnull=True)
+        if user.is_authenticated:
+            visible |= Q(owner=user) | Q(listed_by=user)
+        if self.action in ("list", "retrieve", "availability"):
+            return everything.filter(visible)
+        # Other actions run their own owner checks, so a stranger gets a clear 403 rather than a 404.
         from trust_safety.report_targets import visible_places
-        return visible_places(
-            GuestHouseLodge.objects.select_related("owner__agent_profile", "quarter").prefetch_related(*GUEST_HOUSE_PREFETCH).order_by("-created_at"),
-            self.request.user,
-        )
+        return visible_places(everything, user)
 
     @extend_schema(request=GuestHouseLodgeCreateSerializer, responses={201: GuestHouseLodgeSerializer})
     def create(self, request, *args, **kwargs):
@@ -66,11 +81,21 @@ class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.Model
 
         from django.db import transaction
         from hotels.room_types import RoomTypeError, save_room_type
+        from .agents import GuestHouseAgentError, notify_landlord, resolve_landlord
+
+        owner, listed_by = request.user, None
+        if data.get("landlord", "").strip():
+            try:
+                owner = resolve_landlord(request.user, data["landlord"])
+            except GuestHouseAgentError as exc:
+                return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            listed_by = request.user
 
         try:
             with transaction.atomic():
                 guest_house = GuestHouseLodge.objects.create(
-                    owner=request.user,
+                    owner=owner,
+                    listed_by=listed_by,
                     quarter_id=data["quarter"],
                     type="HOUSE",
                     name=" ".join(data.get("name", "").split()),
@@ -83,16 +108,18 @@ class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.Model
                     save_room_type(guest_house, room_type_data)
         except RoomTypeError as exc:
             return room_type_error(exc)
+        if listed_by is not None:
+            notify_landlord(guest_house, listed_by)
         return Response(self.place_data(guest_house), status=status.HTTP_201_CREATED)
 
     def place_data(self, place):
         guest_house = GuestHouseLodge.objects.prefetch_related(*GUEST_HOUSE_PREFETCH).get(pk=place.pk)
-        return GuestHouseLodgeSerializer(guest_house, context={"for_owner": True}).data
+        return GuestHouseLodgeSerializer(guest_house, context={"for_owner": True, "request": self.request}).data
 
     @action(detail=True, methods=["post"], url_path="set-name")
     def set_name(self, request, pk=None):
         guest_house = self.get_object()
-        if guest_house.owner_id != request.user.id and not hasattr(request.user, "admin_profile"):
+        if not can_manage_place(guest_house, request.user):
             return Response({"detail": "Only the guest house owner can name it."}, status=status.HTTP_403_FORBIDDEN)
         name = " ".join(str(request.data.get("name") or "").split())
         if not name or len(name) > 200:
@@ -104,7 +131,7 @@ class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.Model
     @action(detail=True, methods=["post"], url_path="set-location")
     def set_location(self, request, pk=None):
         guest_house = self.get_object()
-        if guest_house.owner_id != request.user.id and not hasattr(request.user, "admin_profile"):
+        if not can_manage_place(guest_house, request.user):
             return Response({"detail": "Only the guest house owner can set its location."}, status=status.HTTP_403_FORBIDDEN)
         lat = request.data.get("latitude")
         lng = request.data.get("longitude")
@@ -210,6 +237,45 @@ class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.Model
         disconnect_channel(listing)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    # ------------------------------------------------------------ admin review and agent access
+
+    @action(detail=True, methods=["post"], url_path="verify")
+    def verify(self, request, pk=None):
+        """Admin approval: the guest house becomes public and bookable. Its owner (and the agent who listed it) are told."""
+        from .agents import notify_review_result
+        guest_house = self.get_object()
+        if not guest_house.verified:
+            guest_house.verified = True
+            guest_house.save(update_fields=["verified"])
+            notify_review_result(guest_house, approved=True)
+        return Response(self.place_data(guest_house))
+
+    @action(detail=True, methods=["post"], url_path="unverify")
+    def unverify(self, request, pk=None):
+        """Admin sends a guest house back to review: it leaves the public listings and stops taking bookings."""
+        from .agents import notify_review_result
+        guest_house = self.get_object()
+        if guest_house.verified:
+            guest_house.verified = False
+            guest_house.save(update_fields=["verified"])
+            notify_review_result(guest_house, approved=False)
+        return Response(self.place_data(guest_house))
+
+    @action(detail=True, methods=["post"], url_path="remove-agent")
+    def remove_agent(self, request, pk=None):
+        """The owner takes back full control from the agent who listed the guest house for them."""
+        from .agents import notify_agent_removed
+        guest_house = self.get_object()
+        if guest_house.owner_id != request.user.id:
+            return Response({"detail": "Only the owner can remove the agent."}, status=status.HTTP_403_FORBIDDEN)
+        agent = guest_house.listed_by
+        if agent is None:
+            return Response({"detail": "No agent manages this guest house."}, status=status.HTTP_400_BAD_REQUEST)
+        guest_house.listed_by = None
+        guest_house.save(update_fields=["listed_by"])
+        notify_agent_removed(guest_house, agent)
+        return Response(self.place_data(guest_house))
+
     @action(detail=False, methods=["get"], url_path="my-dashboard")
     def my_dashboard(self, request):
         """A real gap this closes: get_host_dashboard_summary()
@@ -221,7 +287,7 @@ class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.Model
     @action(detail=True, methods=["post"], url_path="add-photo")
     def add_photo(self, request, pk=None):
         guest_house = self.get_object()
-        if guest_house.owner_id != request.user.id:
+        if not can_manage_place(guest_house, request.user):
             return Response({"detail": "Only the guest house's own owner can add photos to it."}, status=status.HTTP_403_FORBIDDEN)
         url = request.data.get("url")
         if not url:
@@ -234,7 +300,7 @@ class GuestHouseLodgeViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.Model
     @action(detail=True, methods=["post"], url_path="remove-photo")
     def remove_photo(self, request, pk=None):
         guest_house = self.get_object()
-        if guest_house.owner_id != request.user.id:
+        if not can_manage_place(guest_house, request.user):
             return Response({"detail": "Only the guest house's own owner can remove its photos."}, status=status.HTTP_403_FORBIDDEN)
         photo_id = request.data.get("photo_id")
         deleted_count, _ = PropertyAssetPhoto.objects.filter(property_asset=guest_house, id=photo_id).delete()

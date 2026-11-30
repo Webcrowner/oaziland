@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
@@ -329,7 +330,7 @@ export default function AccountPage() {
             </div>
             <div>
               <label htmlFor="account-phone" className="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5">{t("phone")}</label>
-              <input id="account-phone" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} />
+              <PhoneInput id="account-phone" value={phone} onChange={setPhone} className={inputClass} />
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="account-email" className="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5">{t("email")}</label>

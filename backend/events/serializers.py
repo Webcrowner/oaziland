@@ -1,13 +1,19 @@
 from rest_framework import serializers
 from property.models import PropertyAssetPhoto
 from property.serializers import OwnerRoleSerializerMixin
+from property.agent_listing import AgentListedFieldsMixin
 from .models import Venue, VenueSpace, EventBooking
 
 
 class VenueSpaceSerializer(serializers.ModelSerializer):
+    photos = serializers.SerializerMethodField()
+
+    def get_photos(self, space) -> list[dict]:
+        return [{"id": p.id, "url": p.url} for p in space.photos.all()]
+
     class Meta:
         model = VenueSpace
-        fields = ["id", "space_name", "capacity_theatre", "capacity_banquet", "capacity_cocktail", "capacity_classroom", "base_price_per_hour_xaf", "catering_policy"]
+        fields = ["id", "space_name", "capacity_theatre", "capacity_banquet", "capacity_cocktail", "capacity_classroom", "base_price_per_hour_xaf", "catering_policy", "photos"]
 
 
 class PropertyAssetPhotoSerializer(serializers.ModelSerializer):
@@ -16,7 +22,7 @@ class PropertyAssetPhotoSerializer(serializers.ModelSerializer):
         fields = ["id", "url", "media_type", "is_primary", "uploaded_at"]
 
 
-class VenueSerializer(OwnerRoleSerializerMixin, serializers.ModelSerializer):
+class VenueSerializer(OwnerRoleSerializerMixin, AgentListedFieldsMixin, serializers.ModelSerializer):
     spaces = VenueSpaceSerializer(many=True, read_only=True)
     quarter_name = serializers.CharField(source="quarter.name", read_only=True)
     photos = serializers.SerializerMethodField()
@@ -28,8 +34,8 @@ class VenueSerializer(OwnerRoleSerializerMixin, serializers.ModelSerializer):
 
     class Meta:
         model = Venue
-        fields = ["id", "owner", "owner_name", "lister_role", "lister_average_rating", "lister_rating_count", "verified", "quarter", "quarter_name", "latitude", "longitude", "description", "amenities", "spaces", "photos"]
-        read_only_fields = ["verified", "description", "amenities"]
+        fields = ["id", "owner", "owner_name", "lister_role", "lister_average_rating", "lister_rating_count", "verified", "listed_by", "listed_by_name", "my_access", "quarter", "quarter_name", "latitude", "longitude", "description", "amenities", "spaces", "photos", "listing_state"]
+        read_only_fields = ["verified", "description", "amenities", "listed_by"]
 
 
 class VenueCreateSerializer(serializers.Serializer):
@@ -38,6 +44,8 @@ class VenueCreateSerializer(serializers.Serializer):
     venue owner could ever list their own property. Requires at least
     one real bookable space."""
     quarter = serializers.UUIDField()
+    # An agent listing for a landlord gives the landlord's phone number or username; the landlord stays the owner.
+    landlord = serializers.CharField(required=False, allow_blank=True, max_length=150)
     latitude = serializers.DecimalField(max_digits=10, decimal_places=7, required=False, allow_null=True, min_value=-90, max_value=90)
     longitude = serializers.DecimalField(max_digits=10, decimal_places=7, required=False, allow_null=True, min_value=-180, max_value=180)
     spaces = serializers.ListField(child=serializers.DictField(), min_length=1)

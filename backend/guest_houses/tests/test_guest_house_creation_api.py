@@ -51,16 +51,17 @@ def test_creating_a_real_guest_house(quarter):
 
 
 @pytest.mark.django_db
-def test_a_new_guest_house_is_immediately_publicly_visible_no_verification_gate(quarter):
-    """Unlike Hotel/Venue, GuestHouseLodge's real model never had a
-    verified field at all — confirms the API genuinely matches that,
-    not silently gated the same way as the other two by mistake."""
-    owner = _verify(User.objects.create(username="gh_visibility_owner", phone="+237699888802"))
-    _auth_client(owner).post("/api/guest-houses/", {"quarter": str(quarter.id)})
+def test_a_bad_room_type_rejects_the_whole_guest_house_and_leaves_nothing_behind(quarter):
+    client = _auth_client(_verify(User.objects.create(username="gh_bad_rt_owner", phone="+237699888809")))
 
-    response = APIClient().get("/api/guest-houses/")
+    response = client.post("/api/guest-houses/", {"quarter": str(quarter.id), "name": "Auberge", "room_types": [
+        {"name": "Fine", "category": "STANDARD", "capacity": 2, "base_rate_xaf": "20000", "room_count": 1},
+        {"name": "Broken", "category": "STANDARD", "capacity": 2, "base_rate_xaf": "-3", "room_count": 1},
+    ]}, format="json")
 
-    assert response.data["count"] == 1
+    assert response.status_code == 400
+    assert response.data["detail"]
+    assert GuestHouseLodge.objects.count() == 0
 
 
 @pytest.mark.django_db

@@ -18,6 +18,10 @@ from property.models import PropertyAsset
 
 class Venue(PropertyAsset):
     verified = models.BooleanField(default=False)
+    # The agent who listed this for its landlord (who stays the owner and is paid). Empty when the owner listed it.
+    listed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="venues_listed_for_landlords",
+    )
 
     class Meta:
         db_table = "event_venues"
@@ -56,6 +60,18 @@ class VenueSpace(models.Model):
 
     class Meta:
         db_table = "event_venue_spaces"
+
+
+class VenueSpacePhoto(models.Model):
+    """A photo of one space (the garden, the main hall), shown on that space's row of the venue page."""
+    space = models.ForeignKey(VenueSpace, on_delete=models.CASCADE, related_name="photos")
+    url = models.URLField(max_length=500)
+    position = models.PositiveSmallIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "event_venue_space_photos"
+        ordering = ["position", "id"]
 
 
 class EventType(models.TextChoices):

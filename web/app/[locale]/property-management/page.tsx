@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useState, useCallback, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
@@ -595,11 +596,11 @@ export default function PropertyManagementPage() {
               <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-black text-slate-900">{t("boostQuoteLabel")}: {Number(boostQuote).toLocaleString()} XAF</p>
             )}
 
-            <input
+            <PhoneInput
               required
-              placeholder={t("boostPhonePlaceholder")}
+              aria-label={t("boostPhonePlaceholder")}
               value={boostPhone}
-              onChange={(e) => setBoostPhone(e.target.value)}
+              onChange={setBoostPhone}
               className={inputCls}
             />
             {boostError && <p className="rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{boostError}</p>}

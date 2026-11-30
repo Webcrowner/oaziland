@@ -16,6 +16,10 @@ from .models import Venue, VenueSpace, EventBooking, Caterer
 from .serializers import VenueSerializer, VenueCreateSerializer, EventBookingSerializer
 from .services import create_event_booking, VenueUnavailableError, get_venue_financial_dashboard
 from oaziland.permissions import IsKycVerified, IsAdminRole
+from hotels.room_type_views import can_manage_place
+from property.agent_listing import AgentListingError, RemoveAgentActionMixin, notify_landlord, resolve_landlord
+from hotels.room_type_views import MineListMixin
+from property.listing_state import ListingStateActionsMixin
 
 
 class AdminCatererViewSet(viewsets.GenericViewSet):
@@ -65,32 +69,42 @@ class AdminCatererViewSet(viewsets.GenericViewSet):
         return self._set_verified(request, False)
 
 
-class VenueViewSet(viewsets.ModelViewSet):
+class VenueViewSet(MineListMixin, RemoveAgentActionMixin, ListingStateActionsMixin, viewsets.ModelViewSet):
     """Same real visibility pattern as HotelViewSet: list is public
     and verified-only PLUS the requester's own not-yet-verified
     venues, PLUS — for an admin — every venue regardless of verified
     status. Detail actions (photos, verify) use an unscoped queryset
     with their own explicit checks, the same lesson already applied
-    repeatedly this session."""
+    repeatedly this session. `?mine=1` lists every venue the caller
+    owns, unpaginated, for their dashboard."""
     serializer_class = VenueSerializer
+    agent_kind = "venue"
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    # Everything an owner changes goes through its own owner-checked action; a plain PUT/PATCH/DELETE would let any
+    # signed-in user edit or delete someone else's venue.
+    http_method_names = ["get", "post", "head", "options"]
+
+    def mine_queryset(self, user):
+        return Venue.objects.filter(Q(owner=user) | Q(listed_by=user)).select_related("owner__agent_profile", "listed_by", "quarter").prefetch_related("spaces__photos", "asset_photos").order_by("-created_at")
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Venue.objects.none()
+        if self.wants_mine():
+            return super().get_queryset()
         if self.action == "list":
             user = self.request.user
             if user.is_authenticated and hasattr(user, "admin_profile"):
-                everything = Venue.objects.all().select_related("owner__agent_profile").prefetch_related("spaces", "asset_photos").order_by("-created_at")
+                everything = Venue.objects.all().select_related("owner__agent_profile").prefetch_related("spaces__photos", "asset_photos").order_by("-created_at")
                 # The review queue asks for only the venues still waiting, so they aren't buried past page 1.
                 return everything.filter(verified=False) if self.request.query_params.get("verified") == "false" else everything
             from django.db.models import Q
             base = Q(verified=True, deleted_at__isnull=True)
             if user.is_authenticated:
-                base |= Q(owner=user)
-            return Venue.objects.filter(base).select_related("owner__agent_profile").prefetch_related("spaces", "asset_photos").order_by("-created_at")
+                base |= Q(owner=user) | Q(listed_by=user)
+            return Venue.objects.filter(base).select_related("owner__agent_profile").prefetch_related("spaces__photos", "asset_photos").order_by("-created_at")
         from trust_safety.report_targets import visible_places
-        return visible_places(Venue.objects.select_related("owner__agent_profile").prefetch_related("spaces", "asset_photos"), self.request.user)
+        return visible_places(Venue.objects.select_related("owner__agent_profile").prefetch_related("spaces__photos", "asset_photos"), self.request.user)
 
     @extend_schema(request=VenueCreateSerializer, responses={201: VenueSerializer})
     def create(self, request, *args, **kwargs):
@@ -98,25 +112,88 @@ class VenueViewSet(viewsets.ModelViewSet):
         input_serializer.is_valid(raise_exception=True)
         data = input_serializer.validated_data
 
-        venue = Venue.objects.create(
-            owner=request.user,
-            quarter_id=data["quarter"],
-            type="EVENT_CENTER",
-            latitude=data.get("latitude"),
-            longitude=data.get("longitude"),
-        )
-        for space_data in data["spaces"]:
-            VenueSpace.objects.create(
-                venue=venue, space_name=space_data.get("space_name", "Main Hall"),
-                capacity_theatre=space_data.get("capacity_theatre"), capacity_banquet=space_data.get("capacity_banquet"),
-                base_price_per_hour_xaf=space_data.get("base_price_per_hour_xaf", 0),
-            )
-        return Response(VenueSerializer(venue).data, status=status.HTTP_201_CREATED)
+        owner, listed_by = request.user, None
+        if data.get("landlord", "").strip():
+            try:
+                owner = resolve_landlord(request.user, data["landlord"], "venue")
+            except AgentListingError as exc:
+                return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            listed_by = request.user
+
+        from django.db import transaction
+        from .spaces import SpaceError, save_space
+
+        try:
+            with transaction.atomic():
+                venue = Venue.objects.create(
+                    owner=owner,
+                    listed_by=listed_by,
+                    quarter_id=data["quarter"],
+                    type="EVENT_CENTER",
+                    latitude=data.get("latitude"),
+                    longitude=data.get("longitude"),
+                )
+                for space_data in data["spaces"]:
+                    save_space(venue, space_data)
+        except SpaceError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if listed_by is not None:
+            notify_landlord(venue, listed_by, "venue")
+        return Response(VenueSerializer(venue, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="spaces")
+    def manage_spaces(self, request, pk=None):
+        """Owner adds a bookable space, or updates one (send its "space" id). Returns the venue as guests see it."""
+        from .spaces import SpaceError, save_space, space_for
+
+        venue = self.get_object()
+        if not can_manage_place(venue, request.user):
+            return Response({"detail": "Only the venue's own owner can manage its spaces."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            space = space_for(venue, request.data.get("space")) if request.data.get("space") else None
+            save_space(venue, request.data, space)
+        except SpaceError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(VenueSerializer(Venue.objects.get(pk=venue.pk)).data)
+
+    @action(detail=True, methods=["post"], url_path="delete-space")
+    def delete_space(self, request, pk=None):
+        from .spaces import SpaceError, SpaceInUseError, delete_space, space_for
+
+        venue = self.get_object()
+        if not can_manage_place(venue, request.user):
+            return Response({"detail": "Only the venue's own owner can manage its spaces."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            delete_space(space_for(venue, request.data.get("space")))
+        except SpaceInUseError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        except SpaceError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(VenueSerializer(Venue.objects.get(pk=venue.pk)).data)
+
+    @action(detail=True, methods=["post"], url_path="space-photos")
+    def space_photos(self, request, pk=None):
+        """Owner adds a photo to a space (upload to /api/media/upload/ first, send its "url"), or removes one
+        ("remove": photo id). Returns the venue as guests see it."""
+        from .spaces import SpaceError, add_space_photo, remove_space_photo, space_for
+
+        venue = self.get_object()
+        if not can_manage_place(venue, request.user):
+            return Response({"detail": "Only the venue's own owner can manage its spaces."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            space = space_for(venue, request.data.get("space"))
+            if request.data.get("remove") not in (None, ""):
+                remove_space_photo(space, request.data.get("remove"))
+            else:
+                add_space_photo(space, request.data.get("url"))
+        except SpaceError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(VenueSerializer(Venue.objects.get(pk=venue.pk)).data)
 
     @action(detail=True, methods=["post"], url_path="set-location")
     def set_location(self, request, pk=None):
         venue = self.get_object()
-        if venue.owner_id != request.user.id and not hasattr(request.user, "admin_profile"):
+        if not can_manage_place(venue, request.user):
             return Response({"detail": "Only the venue owner can set its location."}, status=status.HTTP_403_FORBIDDEN)
         lat = request.data.get("latitude")
         lng = request.data.get("longitude")
@@ -132,7 +209,7 @@ class VenueViewSet(viewsets.ModelViewSet):
         from property.models import PropertyAssetPhoto
 
         venue = self.get_object()
-        if venue.owner_id != request.user.id:
+        if not can_manage_place(venue, request.user):
             return Response({"detail": "Only the venue's own owner can add photos to it."}, status=status.HTTP_403_FORBIDDEN)
         url = request.data.get("url")
         if not url:
@@ -147,7 +224,7 @@ class VenueViewSet(viewsets.ModelViewSet):
         from property.models import PropertyAssetPhoto
 
         venue = self.get_object()
-        if venue.owner_id != request.user.id:
+        if not can_manage_place(venue, request.user):
             return Response({"detail": "Only the venue's own owner can remove its photos."}, status=status.HTTP_403_FORBIDDEN)
         photo_id = request.data.get("photo_id")
         deleted_count, _ = PropertyAssetPhoto.objects.filter(property_asset=venue, id=photo_id).delete()
@@ -187,6 +264,9 @@ class VenueViewSet(viewsets.ModelViewSet):
 
 class EventBookingViewSet(viewsets.ModelViewSet):
     serializer_class = EventBookingSerializer
+    # Bookings change only through their own actions (pay, cancel, complete...), which enforce who may do what and
+    # keep the money consistent; a plain PUT/PATCH/DELETE would let the organiser rewrite the price or status.
+    http_method_names = ["get", "post", "head", "options"]
 
     def get_permissions(self):
         if self.action == "create":

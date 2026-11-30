@@ -5,20 +5,18 @@ import * as SecureStore from "expo-secure-store";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import {
-  listFeedPosts, listFollowingFeed, listMyPosts, listTopicFeed, searchPosts,
+  listFeedPosts, listFollowingFeed, listAuthorPosts, listMyPosts, listSavedPosts, listTopicFeed, searchPosts,
   SocialPost, PaginatedResponse,
 } from "../lib/api";
 import PostCard from "../components/PostCard";
+import { useI18n } from "../i18n";
+import StoriesBar from "../components/StoriesBar";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Feed">;
-type Tab = "forYou" | "following" | "mine";
+type Tab = "forYou" | "following" | "saved" | "mine";
 type Phase = "loading" | "ready" | "error";
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: "forYou", label: "For You" },
-  { key: "following", label: "Following" },
-  { key: "mine", label: "My posts" },
-];
+const TABS: Tab[] = ["forYou", "following", "saved", "mine"];
 
 /**
  * The mobile equivalent of the real social feed built on web: for-you
@@ -27,6 +25,7 @@ const TABS: { key: Tab; label: string }[] = [
  * paged on the server and loaded here with a "Load more" button.
  */
 export default function FeedScreen({ navigation, route }: Props) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<Tab>(route.params?.tab ?? "forYou");
   const [tag, setTag] = useState("");
   const [query, setQuery] = useState("");
@@ -51,15 +50,18 @@ export default function FeedScreen({ navigation, route }: Props) {
     }
   }, [requestedTab]);
 
-  const filtered = Boolean(tag || searchTerm);
+  const authorId = route.params?.authorId;
+  const filtered = Boolean(tag || searchTerm || authorId);
 
   const fetchPage = useCallback((pageNumber: number): Promise<PaginatedResponse<SocialPost>> => {
+    if (authorId) return listAuthorPosts(authorId, pageNumber);
     if (tag) return listTopicFeed(tag, pageNumber);
     if (searchTerm) return searchPosts(searchTerm, pageNumber);
     if (tab === "following") return listFollowingFeed(pageNumber);
+    if (tab === "saved") return listSavedPosts(pageNumber);
     if (tab === "mine") return listMyPosts(pageNumber);
     return listFeedPosts(pageNumber);
-  }, [tab, tag, searchTerm]);
+  }, [tab, tag, searchTerm, authorId]);
 
   const load = useCallback(async () => {
     const seq = ++requestSeq.current;
@@ -123,6 +125,7 @@ export default function FeedScreen({ navigation, route }: Props) {
   }
 
   function clearFilter() {
+    navigation.setParams({ authorId: undefined, authorName: undefined });
     setTag("");
     setSearchTerm("");
     setQuery("");
@@ -136,31 +139,35 @@ export default function FeedScreen({ navigation, route }: Props) {
 
   const needsLogin = !filtered && tab !== "forYou" && !loggedIn;
   const emptyMessage = filtered
-    ? "No posts match this search."
-    : tab === "mine" ? "You haven't posted anything yet."
-    : tab === "following" ? "Posts from people you follow will appear here."
-    : "Nothing here yet.";
+    ? t("feed.noResults")
+    : tab === "mine" ? t("feed.noPostsMine")
+    : tab === "saved" ? t("feed.noPostsSaved")
+    : tab === "following" ? t("feed.noPostsFollowing")
+    : t("feed.noPostsYet");
+  const signInMessage = tab === "mine" ? t("feed.signInMine") : tab === "saved" ? t("feed.signInSaved") : t("feed.signInFollowing");
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.title}>Feed</Text>
+        <Text style={styles.title}>{t("feed.title")}</Text>
         <TouchableOpacity style={styles.createButton} onPress={() => navigation.navigate("CreatePost", {})}>
-          <Text style={styles.createButtonText}>Create Post</Text>
+          <Text style={styles.createButtonText}>{t("feed.createPost")}</Text>
         </TouchableOpacity>
       </View>
 
       <TextInput
-        style={styles.searchInput} placeholder="Search posts..." value={query}
+        style={styles.searchInput} placeholder={t("feed.search")} value={query}
         onChangeText={setQuery} onSubmitEditing={handleSearch} returnKeyType="search"
       />
 
+      {!filtered && tab === "forYou" && <StoriesBar onAddStory={() => navigation.navigate("CreatePost", { story: true })} />}
+
       <View style={styles.tabRow}>
-        {TABS.map(({ key, label }) => {
+        {TABS.map((key) => {
           const selected = !filtered && tab === key;
           return (
             <TouchableOpacity key={key} style={[styles.tab, selected && styles.tabSelected]} onPress={() => changeTab(key)}>
-              <Text style={[styles.tabText, selected && styles.tabTextSelected]}>{label}</Text>
+              <Text style={[styles.tabText, selected && styles.tabTextSelected]}>{t(`feed.tab.${key}`)}</Text>
             </TouchableOpacity>
           );
         })}
@@ -168,22 +175,22 @@ export default function FeedScreen({ navigation, route }: Props) {
 
       {filtered && (
         <View style={styles.filterBanner}>
-          <Text style={styles.filterText}>{tag ? `Posts tagged #${tag}` : `Results for “${searchTerm}”`}</Text>
+          <Text style={styles.filterText}>{authorId ? t("feed.postsBy", { name: route.params?.authorName ?? "" }) : tag ? t("feed.showingTopic", { tag }) : t("feed.showingSearch", { query: searchTerm })}</Text>
           <TouchableOpacity onPress={clearFilter}>
-            <Text style={styles.filterClear}>Clear</Text>
+            <Text style={styles.filterClear}>{t("feed.clear")}</Text>
           </TouchableOpacity>
         </View>
       )}
 
       {needsLogin ? (
-        <Text style={styles.empty}>{tab === "mine" ? "Sign in to see your posts." : "Sign in to see posts from people you follow."}</Text>
+        <Text style={styles.empty}>{signInMessage}</Text>
       ) : phase === "loading" ? (
         <ActivityIndicator color="#1B2A4A" size="large" style={{ marginTop: 30 }} />
       ) : phase === "error" ? (
         <View style={styles.errorBox}>
-          <Text style={styles.errorText}>We couldn't load the feed. Check your connection and try again.</Text>
+          <Text style={styles.errorText}>{t("feed.loadFailed")}</Text>
           <TouchableOpacity onPress={() => void load()}>
-            <Text style={styles.retryText}>Try again</Text>
+            <Text style={styles.retryText}>{t("feed.tryAgain")}</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -196,16 +203,19 @@ export default function FeedScreen({ navigation, route }: Props) {
             <PostCard
               post={item}
               onTagPress={handleTagPress}
+              onAuthorPress={(id, name) => navigation.navigate("UserProfile", { userId: id })}
               onDeleted={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
+              onUnsaved={tab === "saved" && !filtered ? (id) => setPosts((prev) => prev.filter((p) => p.id !== id)) : undefined}
+              onFollowChanged={(authorId, following) => setPosts((prev) => prev.map((p) => (p.author === authorId ? { ...p, is_following_author: following } : p)))}
               onOpenListing={(listingId) => navigation.navigate("ListingDetail", { listingId })}
             />
           )}
           ListFooterComponent={
             <View style={styles.footer}>
-              {loadMoreFailed && <Text style={styles.errorText}>We couldn't load more posts. Please try again.</Text>}
+              {loadMoreFailed && <Text style={styles.errorText}>{t("feed.loadMoreFailed")}</Text>}
               {hasMore && (
                 <TouchableOpacity style={styles.loadMore} onPress={handleLoadMore} disabled={loadingMore}>
-                  {loadingMore ? <ActivityIndicator color="#1B2A4A" /> : <Text style={styles.loadMoreText}>Load more</Text>}
+                  {loadingMore ? <ActivityIndicator color="#1B2A4A" /> : <Text style={styles.loadMoreText}>{t("feed.loadMore")}</Text>}
                 </TouchableOpacity>
               )}
             </View>

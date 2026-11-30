@@ -312,6 +312,259 @@ def test_job_posting_moderation_blocks_flagged_text_on_create_and_edit(monkeypat
     assert job.description == "Work."
 
 
+def _cover_png(name="cover.png"):
+    import io
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 36), (30, 90, 160)).save(buffer, format="PNG")
+    return SimpleUploadedFile(name, buffer.getvalue(), content_type="image/png")
+
+
+@pytest.mark.django_db
+def test_a_poster_can_attach_replace_and_remove_a_cover_image(settings, tmp_path):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    settings.MEDIA_ROOT = tmp_path
+    employer = _verify(User.objects.create(username="job_cover_employer", phone="+237699555546"))
+    other = _verify(User.objects.create(username="job_cover_other", phone="+237699555547"))
+    client = _auth_client(employer)
+
+    created = client.post("/api/jobs/", {
+        "title": "Hotel Manager", "role_category": "OTHER", "description": "Run the hotel.", "cover_image": _cover_png(),
+    }, format="multipart")
+    assert created.status_code == 201, created.data
+    assert "/media/job_covers/" in created.data["cover_image_url"]
+    job = JobPosting.objects.get(id=created.data["id"])
+    first, storage = job.cover_image.name, job.cover_image.storage
+
+    public = APIClient().get("/api/jobs/").data["results"][0]
+    assert public["cover_image_url"] == created.data["cover_image_url"] and public["cover_image_url"].startswith("http")
+    assert "cover_image" not in public
+
+    bad = client.patch(f"/api/jobs/{job.id}/", {"cover_image": SimpleUploadedFile("x.png", b"nope", content_type="image/png")}, format="multipart")
+    assert bad.status_code == 400
+    assert _auth_client(other).patch(f"/api/jobs/{job.id}/", {"cover_image": _cover_png()}, format="multipart").status_code == 403
+
+    assert client.patch(f"/api/jobs/{job.id}/", {"cover_image": _cover_png("second.png")}, format="multipart").status_code == 200
+    job.refresh_from_db()
+    second = job.cover_image.name
+    assert second != first and not storage.exists(first) and storage.exists(second)
+
+    removed = client.patch(f"/api/jobs/{job.id}/", {"remove_cover_image": True}, format="json")
+    assert removed.status_code == 200 and removed.data["cover_image_url"] == ""
+    assert not storage.exists(second)
+
+
+@pytest.mark.django_db
+def test_employer_profile_brands_every_job_and_fills_in_the_company_name(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    employer = _verify(User.objects.create(username="job_brand_employer", phone="+237699555548"))
+    client = _auth_client(employer)
+    assert client.get("/api/my-employer-profile/").status_code == 404
+
+    saved = client.put("/api/my-employer-profile/", {
+        "name": "Bastos Prime Estates", "about": "Premium lettings in Yaoundé.", "website": "https://bastos.example", "logo": _cover_png("logo.png"),
+    }, format="multipart")
+    assert saved.status_code == 201, saved.data
+    assert "/media/employer_logos/" in saved.data["logo_url"]
+
+    job = client.post("/api/jobs/", {"title": "Receptionist", "role_category": "OTHER", "description": "Welcome guests."}, format="json")
+    assert job.status_code == 201
+    assert job.data["company_name"] == "Bastos Prime Estates"
+    assert job.data["employer_logo_url"] == saved.data["logo_url"] and job.data["employer_website"] == "https://bastos.example"
+
+    removed = client.patch("/api/my-employer-profile/", {"remove_logo": True}, format="json")
+    assert removed.status_code == 200 and removed.data["logo_url"] == ""
+
+
+@pytest.mark.django_db
+def test_structured_details_and_screening_questions_with_ranked_applicants():
+    employer = _verify(User.objects.create(username="job_screen_employer", phone="+237699555549"))
+    client = _auth_client(employer)
+    created = client.post("/api/jobs/", {
+        "title": "Hotel Receptionist", "role_category": "OTHER", "description": "Front desk.",
+        "seniority_level": "MID", "requirements": "- French and English", "benefits": "- Meals", "min_experience_years": 2,
+        "skills": ["Reception", "reception", " Opera PMS "],
+        "screening_questions": [
+            {"text": "Can you work night shifts?", "kind": "YES_NO", "required": True, "ideal_answer": "yes"},
+            {"text": "Why this hotel?", "kind": "TEXT", "required": False},
+        ],
+    }, format="json")
+    assert created.status_code == 201, created.data
+    assert created.data["skills"] == ["Reception", "Opera PMS"]
+    job_id = created.data["id"]
+    question_id = created.data["screening_questions"][0]["id"]
+    assert created.data["screening_questions"][0]["ideal_answer"] == "yes"  # the poster sees it
+
+    public = APIClient().get(f"/api/jobs/{job_id}/").data
+    assert len(public["screening_questions"]) == 2
+    assert all("ideal_answer" not in q for q in public["screening_questions"])
+
+    yes_app = User.objects.create(username="job_screen_yes", phone="+237699555550")
+    no_app = User.objects.create(username="job_screen_no", phone="+237699555551")
+    assert _auth_client(yes_app).post(f"/api/jobs/{job_id}/apply/", {}, format="json").status_code == 400  # required question
+    assert _auth_client(yes_app).post(f"/api/jobs/{job_id}/apply/", {"screening_answers": {question_id: "maybe"}}, format="json").status_code == 400
+    ok = _auth_client(yes_app).post(f"/api/jobs/{job_id}/apply/", {"years_experience": 1, "screening_answers": {question_id: "Yes"}}, format="json")
+    assert ok.status_code == 201 and ok.data["screening_passed"] is True and ok.data["meets_experience"] is False
+    assert ok.data["screening_answers"][0]["question"] == "Can you work night shifts?"
+    no = _auth_client(no_app).post(f"/api/jobs/{job_id}/apply/", {"years_experience": 9, "screening_answers": {question_id: "no"}}, format="json")
+    assert no.status_code == 201 and no.data["screening_passed"] is False
+
+    ranked = client.get(f"/api/jobs/{job_id}/applications/?ordering=best").data
+    assert [str(a["applicant"]) for a in ranked] == [str(yes_app.id), str(no_app.id)]
+    passed = client.get(f"/api/jobs/{job_id}/applications/?screening=passed").data
+    assert len(passed) == 1 and passed[0]["screening_passed"] is True
+    assert len(client.get(f"/api/jobs/{job_id}/applications/?min_years=5").data) == 1
+
+    # Replacing the questions keeps what earlier applicants were asked.
+    assert client.patch(f"/api/jobs/{job_id}/", {"screening_questions": []}, format="json").status_code == 200
+    assert client.get(f"/api/jobs/{job_id}/applications/").data[0]["screening_answers"]
+
+
+@pytest.mark.django_db
+def test_job_alerts_notify_only_matching_users_and_recommendations_follow_history():
+    from notifications.models import Notification
+    employer = _verify(User.objects.create(username="job_alert_employer", phone="+237699555552"))
+    driver = User.objects.create(username="job_alert_driver", phone="+237699555553")
+    manager = User.objects.create(username="job_alert_manager", phone="+237699555554")
+    assert _auth_client(driver).post("/api/job-alerts/", {}, format="json").status_code == 400  # needs a filter
+    assert _auth_client(driver).post("/api/job-alerts/", {"role_category": "DRIVER", "q": "van"}, format="json").status_code == 201
+    assert _auth_client(manager).post("/api/job-alerts/", {"role_category": "PROPERTY_MANAGER"}, format="json").status_code == 201
+    assert len(_auth_client(driver).get("/api/job-alerts/").data) == 1  # only your own
+
+    _auth_client(employer).post("/api/jobs/", {"title": "Delivery Van Driver", "role_category": "DRIVER", "description": "Drive."}, format="json")
+    _auth_client(employer).post("/api/jobs/", {"title": "Car Driver", "role_category": "DRIVER", "description": "Drive."}, format="json")
+
+    assert Notification.objects.filter(recipient=driver, notification_type="JOB_ALERT").count() == 1  # the second lacks "van"
+    assert not Notification.objects.filter(recipient=manager, notification_type="JOB_ALERT").exists()
+    assert not Notification.objects.filter(recipient=employer, notification_type="JOB_ALERT").exists()
+
+    other = _job(employer, title="Night Driver")
+    _auth_client(driver).post(f"/api/jobs/{other.id}/apply/", {}, format="json")
+    _job(employer, title="Airport Driver")
+    _job(employer, title="Cleaner", role_category=JobRoleCategory.MAINTENANCE_STAFF)
+    titles = {j["title"] for j in _auth_client(driver).get("/api/jobs/recommended/").data}
+    assert "Airport Driver" in titles and "Cleaner" not in titles and "Night Driver" not in titles
+
+
+@pytest.mark.django_db
+def test_view_counts_are_for_the_poster_only_and_ignore_their_own_visits():
+    employer = _verify(User.objects.create(username="job_view_employer", phone="+237699555555"))
+    job = _job(employer, title="Cook")
+    visitor = APIClient()
+    assert visitor.post(f"/api/jobs/{job.id}/view/").status_code == 204
+    assert visitor.post(f"/api/jobs/{job.id}/view/").status_code == 204
+    assert _auth_client(employer).post(f"/api/jobs/{job.id}/view/").status_code == 204
+
+    assert "view_count" not in visitor.get(f"/api/jobs/{job.id}/").data
+    assert _auth_client(employer).get(f"/api/jobs/{job.id}/").data["view_count"] == 2
+
+
+@pytest.mark.django_db
+def test_multipart_posting_with_a_cover_still_carries_skills_and_questions(settings, tmp_path):
+    import json
+    settings.MEDIA_ROOT = tmp_path
+    employer = _verify(User.objects.create(username="job_multi_employer", phone="+237699555556"))
+    response = _auth_client(employer).post("/api/jobs/", {
+        "title": "Night Porter", "role_category": "OTHER", "description": "Welcome late guests.",
+        "skills": json.dumps(["Customer care"]),
+        "screening_questions": json.dumps([{"text": "Available weekends?", "kind": "YES_NO", "required": True, "ideal_answer": "yes"}]),
+        "min_experience_years": "",
+        "cover_image": _cover_png(),
+    }, format="multipart")
+    assert response.status_code == 201, response.data
+    assert response.data["skills"] == ["Customer care"]
+    assert response.data["screening_questions"][0]["text"] == "Available weekends?"
+    assert response.data["min_experience_years"] is None and response.data["cover_image_url"]
+
+
+@pytest.mark.django_db
+def test_a_company_has_a_public_page_listing_only_its_open_jobs(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    employer = _verify(User.objects.create(username="job_page_employer", phone="+237699555557"))
+    plain = _verify(User.objects.create(username="job_page_plain", phone="+237699555558"))
+    _auth_client(employer).put("/api/my-employer-profile/", {"name": "Douala Hospitality", "about": "Hotels."}, format="json")
+    _job(employer, title="Open Job")
+    _job(employer, title="Closed Job", status="CLOSED")
+    _job(plain, title="Someone Else")
+
+    page = APIClient().get(f"/api/employers/{employer.id}/")
+    assert page.status_code == 200
+    assert page.data["name"] == "Douala Hospitality" and page.data["id"] == str(employer.id)
+    assert [j["title"] for j in page.data["jobs"]] == ["Open Job"]
+    assert "view_count" not in page.data["jobs"][0]
+
+    assert APIClient().get(f"/api/employers/{plain.id}/").status_code == 404  # no profile, no page
+
+
+@pytest.mark.django_db
+def test_applying_with_a_profile_sends_a_snapshot_instead_of_a_cv():
+    employer = _verify(User.objects.create(username="job_prof_employer", phone="+237699555559"))
+    seeker = User.objects.create(username="job_prof_seeker", phone="+237699555560")
+    job = _job(employer, title="Concierge")
+    client = _auth_client(seeker)
+
+    assert client.get("/api/my-applicant-profile/").status_code == 404
+    assert client.post(f"/api/jobs/{job.id}/apply/", {"use_profile": True}, format="json").status_code == 400  # none yet
+
+    saved = client.put("/api/my-applicant-profile/", {
+        "headline": "Hotel receptionist", "summary": "Five years at the front desk.", "skills": ["Opera PMS", "opera pms", "French"],
+        "years_experience": 5, "education": "BTS Hôtellerie", "experience": "Hilton 2020-2025", "languages": "French, English",
+    }, format="json")
+    assert saved.status_code == 201 and saved.data["skills"] == ["Opera PMS", "French"]
+
+    applied = client.post(f"/api/jobs/{job.id}/apply/", {"use_profile": True}, format="json")
+    assert applied.status_code == 201, applied.data
+    assert applied.data["profile_snapshot"]["headline"] == "Hotel receptionist"
+    assert applied.data["years_experience"] == 5 and applied.data["has_cv"] is False
+
+    client.patch("/api/my-applicant-profile/", {"headline": "Changed later"}, format="json")
+    seen = _auth_client(employer).get(f"/api/jobs/{job.id}/applications/").data[0]
+    assert seen["profile_snapshot"]["headline"] == "Hotel receptionist"  # what was sent, not the current profile
+
+    plain = User.objects.create(username="job_prof_plain", phone="+237699555561")
+    other = _auth_client(plain).post(f"/api/jobs/{job.id}/apply/", {}, format="json")
+    assert other.status_code == 201 and other.data["profile_snapshot"] == {}
+    assert APIClient().get("/api/my-applicant-profile/").status_code == 401
+
+
+@pytest.mark.django_db
+def test_a_poster_features_a_job_from_the_wallet_and_it_ranks_first():
+    from datetime import timedelta
+    from django.utils import timezone
+    from monetization.models import AdCampaign, BoostPricingTier, Wallet
+
+    BoostPricingTier.objects.update_or_create(placement="JOB_FEATURED", duration_unit="DAILY", defaults={"price_xaf": Decimal("400")})
+    employer = _verify(User.objects.create(username="job_feat_employer", phone="+237699555562"))
+    other = _verify(User.objects.create(username="job_feat_other", phone="+237699555563"))
+    older = _job(employer, title="Older Job")
+    _job(employer, title="Newer Job")
+    body = {"duration_unit": "DAILY", "quantity": 2, "pay_with": "WALLET"}
+
+    options = APIClient().get("/api/job-feature-options/").data["options"]
+    assert any(o["duration_unit"] == "DAILY" and Decimal(o["unit_price_xaf"]) == Decimal("400") for o in options)
+    stranger = _auth_client(other).post(f"/api/jobs/{older.id}/feature/", body, format="json")
+    assert stranger.status_code == 400 and "poster" in stranger.data["detail"]
+    broke = _auth_client(employer).post(f"/api/jobs/{older.id}/feature/", body, format="json")
+    assert broke.status_code == 400 and "wallet" in broke.data["detail"].lower()
+
+    Wallet.objects.update_or_create(owner=employer, defaults={"balance_xaf": Decimal("1000")})
+    done = _auth_client(employer).post(f"/api/jobs/{older.id}/feature/", body, format="json")
+    assert done.status_code == 200, done.data
+    assert Decimal(done.data["price_xaf"]) == Decimal("800")
+    assert Wallet.objects.get(owner=employer).balance_xaf == Decimal("200")
+    assert AdCampaign.objects.filter(owner=employer, placement="JOB_FEATURED").count() == 1
+    older.refresh_from_db()
+    assert older.featured_until - timezone.now() > timedelta(days=1, hours=23)
+
+    listed = APIClient().get("/api/jobs/").data["results"]
+    assert [j["title"] for j in listed][:2] == ["Older Job", "Newer Job"] and listed[0]["is_featured"] is True
+    assert listed[1]["is_featured"] is False
+
+    closed = _job(employer, title="Closed", status="CLOSED")
+    assert _auth_client(employer).post(f"/api/jobs/{closed.id}/feature/", body, format="json").status_code == 400
+
+
 @pytest.mark.django_db
 def test_job_notifications_resolve_to_clickable_job_targets():
     employer = _verify(User.objects.create(username="job_link_employer", phone="+237699555544"))

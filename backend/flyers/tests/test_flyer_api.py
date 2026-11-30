@@ -5,6 +5,7 @@ code, real logo/headline layout via Pillow) and saved it as a real
 file, but nothing ever exposed this over HTTP.
 """
 import pytest
+from django.conf import settings
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -30,7 +31,7 @@ def test_generating_a_real_flyer_for_a_single_listing():
     }, format="json")
 
     assert response.status_code == 201
-    assert response.data["qr_target_url"] == "https://oaziland.com/listing/11111111-1111-1111-1111-111111111111"
+    assert response.data["qr_target_url"] == f"{settings.WEB_BASE_URL}/listing/11111111-1111-1111-1111-111111111111"
     assert response.data["generated_image"]  # a real file path was returned
 
     flyer = Flyer.objects.get(id=response.data["id"])

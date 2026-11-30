@@ -14,6 +14,7 @@ import {
 } from "./Icons";
 import { getMyProfile, listQuarters, type Quarter, type UserProfile } from "@/lib/api";
 import { disablePush } from "@/lib/push";
+import { ROLE_DASHBOARDS, dashboardHrefFor, heldRoles } from "@/lib/roles";
 
 export interface NavMenuItem {
   href: string;
@@ -21,13 +22,14 @@ export interface NavMenuItem {
   icon: ComponentType<{ size?: number; className?: string }>;
 }
 
-function dashboardHrefFor(profile: UserProfile | null): string {
-  if (profile?.is_agent) return "/dashboard";
-  if (profile?.is_landlord) return "/landlord-portfolio";
-  if (profile?.is_technician) return "/technician-dashboard";
-  if (profile?.is_driver) return "/driver-dashboard";
-  if (profile?.is_student) return "/student-dashboard";
-  return "/renter-dashboard";
+function dashboardsMenuItems(profile: UserProfile | null, t: (key: string) => string) {
+  const primary = dashboardHrefFor(profile);
+  const held = heldRoles(profile);
+  const others = ROLE_DASHBOARDS.filter((r) => held.includes(r.role) && r.href !== primary);
+  return [
+    { href: primary, label: t("dashboard") },
+    ...others.map((r) => ({ href: r.href, label: t(r.labelKey) })),
+  ];
 }
 
 /** Closes on outside click and Esc. */
@@ -311,12 +313,15 @@ export default function Navbar(): ReactNode {
   const { propertiesMenu, staysMenu, servicesMenu } = useSiteMenus();
 
   const accountItems = [
-    { href: dashboardHrefFor(profile), label: t("dashboard") },
+    ...dashboardsMenuItems(profile, t),
     ...(profile?.is_agent || profile?.is_landlord ? [{ href: "/my-listings", label: t("myListings") }] : []),
+    { href: "/marketplace/orders", label: t("marketplaceOrders") },
     { href: "/bookings", label: t("myBookings") },
     { href: "/wallet", label: t("wallet") },
     { href: "/favorites", label: t("savedProperties") },
     { href: "/saved-searches", label: t("savedSearches") },
+    { href: "/notifications", label: t("notifications") },
+    { href: "/kyc", label: t("kycVerification") },
     { href: "/account", label: t("myAccount") },
     ...(profile?.is_admin ? [{ href: "/admin", label: t("adminConsole") }] : []),
   ];

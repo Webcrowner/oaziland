@@ -230,6 +230,7 @@ def hostel_summary(hostel) -> dict:
     return {
         "id": str(hostel.pk), "label": hostel_label(hostel), "name": hostel.name, "quarter": hostel.quarter.name,
         "owner": _person(hostel.owner), "rooms": units.count(), "places": places, "housed_now": housed, "waiting": waiting,
+        "verified": hostel.verified,
     }
 
 

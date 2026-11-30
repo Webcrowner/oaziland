@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useLayoutEffect } from "react";
 import { usePollWhile } from "../lib/usePollWhile";
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, ActivityIndicator, Switch, ScrollView, Alert } from "react-native";
+import PhoneInput from "../components/PhoneInput";
 import {
   listMyRides, requestRide, acceptRide, startRide, completeRide, cancelRide, releaseRide, raiseRideSos, getMyUserId,
   getMyDriverProfile, registerAsDriver, listMyVehicles, registerVehicle, driverEarnings, canReportRideIssue,
@@ -15,6 +16,8 @@ import RideIssueReport from "../components/RideIssueReport";
 import WalletPayoutCard from "../components/WalletPayoutCard";
 import DriverOnlineCard, { useDriverLocationSharing } from "../components/DriverOnlineCard";
 import RideOfferModal from "../components/RideOfferModal";
+import DriverSosButton from "../components/DriverSosButton";
+import EmergencyCallButtons from "../components/EmergencyCallButtons";
 import { getCurrentCoords } from "../lib/location";
 import { useNavigation } from "@react-navigation/native";
 import { useI18n } from "../i18n";
@@ -244,7 +247,7 @@ export default function OaziGoScreen() {
   }
 
   return (
-    <>
+    <View style={{ flex: 1 }}>
     <RideOfferModal active={online && vehicles.length > 0} vehicles={vehicles} onAccepted={load} />
     <FlatList
       data={rides}
@@ -467,6 +470,7 @@ export default function OaziGoScreen() {
               <Text style={styles.sosButtonText}>{t("oazigo.sosButton")}</Text>
             </TouchableOpacity>
           )}
+          {(item.status === "ACCEPTED" || item.status === "IN_PROGRESS") && myUserId && (item.rider === myUserId || item.driver === myUserId) && <EmergencyCallButtons />}
           {item.status === "IN_PROGRESS" && payingId !== item.id && awaitingRideId !== item.id && (
             <TouchableOpacity onPress={() => setPayingId(item.id)}><Text style={styles.actionLink}>{t("oazigo.completeAndPay")}</Text></TouchableOpacity>
           )}
@@ -478,7 +482,7 @@ export default function OaziGoScreen() {
           )}
           {payingId === item.id && (
             <View style={styles.payRow}>
-              <TextInput style={styles.payInput} placeholder={t("oazigo.phonePlaceholder")} value={phoneNumber} onChangeText={setPhoneNumber} />
+              <PhoneInput style={styles.payInput} accessibilityLabel={t("oazigo.phonePlaceholder")} value={phoneNumber} onChangeText={setPhoneNumber} />
               <TouchableOpacity style={styles.payButton} onPress={() => handleComplete(item.id)}><Text style={styles.payButtonText}>{t("oazigo.pay")}</Text></TouchableOpacity>
             </View>
           )}
@@ -486,7 +490,8 @@ export default function OaziGoScreen() {
         </View>
       )}
     />
-    </>
+    {driverProfile?.is_verified ? <DriverSosButton /> : null}
+    </View>
   );
 }
 

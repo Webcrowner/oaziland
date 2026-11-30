@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useState, useEffect } from "react";
 import { getMyWallet, withdrawWallet, type WalletDetail } from "@/lib/api";
 import Button from "@/components/ui/Button";
@@ -226,13 +227,12 @@ export default function PayoutWithdrawalModal({
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                 Recipient Mobile Money Number
               </label>
-              <input
+              <PhoneInput
                 required
-                type="tel"
-                placeholder="+237 6XXXXXXXX"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                onChange={setPhone}
+                aria-label="Mobile Money number"
+                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900"
               />
               <p className="text-[10px] text-slate-400 mt-1">
                 Reviewed by our team, then sent to your local Mobile Money number.

@@ -218,6 +218,7 @@ export interface UserProfile {
   account_status: string;
   is_admin: boolean;
   is_agent: boolean;
+  is_agency: boolean;
   is_landlord: boolean;
   is_student: boolean;
   is_technician: boolean;
@@ -339,6 +340,21 @@ export async function devSwitchRole(role: string, accessToken: string): Promise<
   );
   if (!res.ok) throw new Error(res.status === 404 ? "Backend DEBUG is off." : `Role switch failed (${res.status}).`);
   return res.json();
+}
+
+export async function addMyRole(
+  role: "landlord" | "agent" | "student",
+  extra: { institution_name?: string },
+  accessToken: string
+): Promise<UserProfile> {
+  const res = await fetchWithAutoRefresh(
+    `${API_BASE_URL}/api/auth/roles/`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, ...extra }) },
+    accessToken
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.detail || "Could not add this role."), { code: data.code as string | undefined });
+  return data;
 }
 
 export async function updateMyProfile(
@@ -1046,9 +1062,32 @@ export const addRoomTypePhoto = <T>(endpoint: RoomTypePlaceEndpoint, placeId: st
 export const removeRoomTypePhoto = <T>(endpoint: RoomTypePlaceEndpoint, placeId: string, roomTypeId: string, photoId: number, accessToken: string) =>
   roomTypeOwnerAction<T>(endpoint, placeId, "room-type-photos", { room_type: roomTypeId, remove: photoId }, accessToken);
 
+/** Whether a place is on the public listings. */
+export type ListingState = "live" | "unlisted" | "taken_down";
+export type ListingStateEndpoint = "hotels" | "guest-houses" | "venues" | "student-hostels";
+
+/** An owner takes their place off the public listings, or puts it back. Bookings already made are honoured. */
+export async function setListingState(endpoint: ListingStateEndpoint, placeId: string, action: "unlist" | "relist", accessToken: string): Promise<ListingState> {
+  const res = await fetch(`${API_BASE_URL}/api/${endpoint}/${placeId}/${action}/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: "{}",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "That could not be done");
+  return data.listing_state;
+}
+
 export interface Hotel {
+  /** The agent who listed it for the owner, if any. */
+  listed_by?: string | null;
+  listed_by_name?: string | null;
+  /** What the signed-in user is to this place: its owner, the agent who listed it, or neither. */
+  my_access?: "owner" | "agent" | null;
   id: string;
   lister_role?: "OWNER" | "AGENT" | "AGENCY";
+  /** live, unlisted (the owner took it down) or taken_down (support did, after a report). */
+  listing_state?: ListingState;
   lister_average_rating?: number | null;
   lister_rating_count?: number;
   owner: string;
@@ -1135,6 +1174,8 @@ export async function createHotel(
   payload: {
     quarter: string;
     name?: string;
+    /** An agent listing for a landlord gives the landlord's phone number or username. */
+    landlord?: string;
     star_rating?: number;
     latitude?: number | string;
     longitude?: number | string;
@@ -1147,8 +1188,17 @@ export async function createHotel(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(JSON.stringify(data));
+  return jsonOrThrow<Hotel>(res, "");
+}
+
+/** The owner takes back full control from the agent who listed a hotel or venue for them. */
+export async function removePlaceAgent(endpoint: "hotels" | "venues", placeId: string, accessToken: string) {
+  const res = await fetch(`${API_BASE_URL}/api/${endpoint}/${placeId}/remove-agent/`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not remove the agent");
   return data;
 }
 
@@ -1262,11 +1312,19 @@ export interface VenueSpaceSummary {
   capacity_classroom?: number | null;
   catering_policy?: string;
   base_price_per_hour_xaf: string;
+  photos?: { id: number; url: string }[];
 }
 
 export interface Venue {
+  /** The agent who listed it for the owner, if any. */
+  listed_by?: string | null;
+  listed_by_name?: string | null;
+  /** What the signed-in user is to this place: its owner, the agent who listed it, or neither. */
+  my_access?: "owner" | "agent" | null;
   id: string;
   lister_role?: "OWNER" | "AGENT" | "AGENCY";
+  /** live, unlisted (the owner took it down) or taken_down (support did, after a report). */
+  listing_state?: ListingState;
   lister_average_rating?: number | null;
   lister_rating_count?: number;
   owner: string;
@@ -1281,6 +1339,38 @@ export interface Venue {
   description?: string;
   amenities?: string[];
 }
+
+export interface VenueSpaceInput {
+  space?: string;
+  space_name: string;
+  base_price_per_hour_xaf: number | string;
+  capacity_theatre?: number | string | null;
+  capacity_banquet?: number | string | null;
+  capacity_cocktail?: number | string | null;
+  capacity_classroom?: number | string | null;
+  catering_policy?: string;
+}
+
+async function venueSpaceAction(venueId: string, path: string, body: object, accessToken: string): Promise<Venue> {
+  const res = await fetch(`${API_BASE_URL}/api/venues/${venueId}/${path}/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed: ${res.status}`);
+  return data;
+}
+
+/* Owner set-up of a venue's bookable spaces; each returns the venue as guests now see it. */
+export const saveVenueSpace = (venueId: string, input: VenueSpaceInput, accessToken: string) =>
+  venueSpaceAction(venueId, "spaces", input, accessToken);
+export const deleteVenueSpace = (venueId: string, spaceId: string, accessToken: string) =>
+  venueSpaceAction(venueId, "delete-space", { space: spaceId }, accessToken);
+export const addVenueSpacePhoto = (venueId: string, spaceId: string, url: string, accessToken: string) =>
+  venueSpaceAction(venueId, "space-photos", { space: spaceId, url }, accessToken);
+export const removeVenueSpacePhoto = (venueId: string, spaceId: string, photoId: number, accessToken: string) =>
+  venueSpaceAction(venueId, "space-photos", { space: spaceId, remove: photoId }, accessToken);
 
 export async function searchVenues(): Promise<PaginatedResponse<Venue>> {
   const res = await fetch(`${API_BASE_URL}/api/venues/`, { cache: "no-store" });
@@ -1302,11 +1392,9 @@ export async function listVenuesForAdmin(accessToken: string, onlyUnverified = f
   return res.json();
 }
 
-/** Same endpoint as listVenuesForAdmin — for a non-admin owner this
- * returns every verified venue plus their own (verified or not), so
- * the caller must still filter by owner === profile.id client-side. */
-export async function listMyVenues(accessToken: string): Promise<PaginatedResponse<Venue>> {
-  const res = await fetch(`${API_BASE_URL}/api/venues/`, { headers: { Authorization: `Bearer ${accessToken}` } });
+/** Every venue the signed-in user owns (verified or not), in one unpaginated list. */
+export async function listMyVenues(accessToken: string): Promise<Venue[]> {
+  const res = await fetch(`${API_BASE_URL}/api/venues/?mine=1`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
   if (!res.ok) throw new Error(`Venue fetch failed: ${res.status}`);
   return res.json();
 }
@@ -1331,6 +1419,8 @@ export async function getVenueFinancialDashboard(venueId: string, accessToken: s
 export async function createVenue(
   payload: {
     quarter: string;
+    /** An agent listing for a landlord gives the landlord's phone number or username. */
+    landlord?: string;
     latitude?: number | string;
     longitude?: number | string;
     spaces: { space_name: string; capacity_theatre?: number; capacity_banquet?: number; base_price_per_hour_xaf?: string }[];
@@ -1342,9 +1432,7 @@ export async function createVenue(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(JSON.stringify(data));
-  return data;
+  return jsonOrThrow<Venue>(res, "");
 }
 
 export async function setVenueLocation(venueId: string, latitude: number, longitude: number, accessToken: string) {
@@ -1448,6 +1536,8 @@ export interface StudentHostel {
   listed_by?: string | null;
   listed_by_name?: string | null;
   lister_role?: "OWNER" | "AGENT" | "AGENCY";
+  /** live, unlisted (the owner took it down) or taken_down (support did, after a report). */
+  listing_state?: ListingState;
   lister_average_rating?: number | null;
   lister_rating_count?: number;
   owner?: string;
@@ -1463,6 +1553,8 @@ export interface StudentHostel {
   from_price?: { price_xaf: string; price_period: HostelPricePeriod } | null;
   description?: string;
   amenities?: string[];
+  /** False while Oaziland has not approved the hostel. */
+  verified?: boolean;
 }
 
 export async function searchStudentHostels(): Promise<PaginatedResponse<StudentHostel>> {
@@ -1483,6 +1575,19 @@ export async function createStudentHostel(
   const data = await res.json();
   if (!res.ok) throw new Error(typeof data?.detail === "string" ? data.detail : JSON.stringify(data));
   return data;
+}
+
+export async function verifyStudentHostel(hostelId: string, accessToken: string) {
+  return fetch(`${API_BASE_URL}/api/student-hostels/${hostelId}/verify/`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+}
+
+export async function listStudentHostelsForAdmin(accessToken: string, onlyUnverified = false): Promise<PaginatedResponse<StudentHostel>> {
+  const res = await fetch(`${API_BASE_URL}/api/student-hostels/${onlyUnverified ? "?verified=false" : ""}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) throw new Error(`Hostel fetch failed: ${res.status}`);
+  return res.json();
 }
 
 export async function setHostelLocation(hostelId: string, latitude: number, longitude: number, accessToken: string) {
@@ -1508,6 +1613,8 @@ export async function addStudentHostelPhoto(hostelId: string, url: string, media
 export interface GuestHouse {
   id: string;
   lister_role?: "OWNER" | "AGENT" | "AGENCY";
+  /** live, unlisted (the owner took it down) or taken_down (support did, after a report). */
+  listing_state?: ListingState;
   lister_average_rating?: number | null;
   lister_rating_count?: number;
   owner?: string;
@@ -1526,6 +1633,13 @@ export interface GuestHouse {
   total_rooms: number;
   room_types: RoomTypeSummary[];
   from_price_xaf?: string | null;
+  /** False while Oaziland has not approved it: only its owner and listing agent see it, and nobody can book. */
+  verified?: boolean;
+  /** The agent who listed it for the owner, if any. */
+  listed_by?: string | null;
+  listed_by_name?: string | null;
+  /** What the signed-in user is to this guest house: its owner, the agent who listed it, or neither. */
+  my_access?: "owner" | "agent" | null;
 }
 
 export async function setGuestHouseName(guestHouseId: string, name: string, accessToken: string): Promise<GuestHouse> {
@@ -1631,6 +1745,8 @@ export async function createGuestHouse(
   payload: {
     quarter: string;
     name?: string;
+    /** An agent listing for a landlord gives the landlord's phone number or username; the landlord stays the owner. */
+    landlord?: string;
     room_types?: { name: string; category: string; capacity: number; base_rate_xaf: string; room_count: number }[];
     is_coastal_leisure?: boolean;
     finish_level?: string;
@@ -1644,8 +1760,30 @@ export async function createGuestHouse(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(JSON.stringify(data));
+  return jsonOrThrow<GuestHouse>(res, "");
+}
+
+export async function verifyGuestHouse(guestHouseId: string, accessToken: string) {
+  return fetch(`${API_BASE_URL}/api/guest-houses/${guestHouseId}/verify/`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+}
+
+export async function listGuestHousesForAdmin(accessToken: string, onlyUnverified = false): Promise<PaginatedResponse<GuestHouse>> {
+  const res = await fetch(`${API_BASE_URL}/api/guest-houses/${onlyUnverified ? "?verified=false" : ""}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) throw new Error(`Guest house fetch failed: ${res.status}`);
+  return res.json();
+}
+
+/** The owner takes back full control from the agent who listed the guest house for them. */
+export async function removeGuestHouseAgent(guestHouseId: string, accessToken: string): Promise<GuestHouse> {
+  const res = await fetch(`${API_BASE_URL}/api/guest-houses/${guestHouseId}/remove-agent/`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not remove the agent");
   return data;
 }
 
@@ -1799,6 +1937,8 @@ export interface UserRoleIndexHostel {
 
 export interface UserRoleIndexGuestHouse {
   id: string;
+  name?: string;
+  cheapest_rate_xaf?: number | null;
   quarter_name: string;
   is_coastal_leisure: boolean;
   finish_level: string;
@@ -1850,7 +1990,6 @@ export interface UserRoleIndexTechnician {
 }
 
 export interface UserRoleIndexDriver {
-  license_number: string;
   is_verified: boolean;
   completed_rides: number;
   vehicles: {
@@ -1884,6 +2023,9 @@ export interface UserRoleIndexProfile {
   technician?: UserRoleIndexTechnician | null;
   driver?: UserRoleIndexDriver | null;
   student?: UserRoleIndexStudent | null;
+  /** The user's marketplace shop (when they have live listings) and employer page (when they set one up). */
+  marketplace_shop?: { name: string; listing_count: number } | null;
+  company?: { name: string; logo_url: string; open_jobs: number } | null;
   stats: UserRoleIndexStats;
   hotels: UserRoleIndexHotel[];
   hostels: UserRoleIndexHostel[];
@@ -1896,6 +2038,25 @@ export async function getUserPublicIndex(userId: string): Promise<UserRoleIndexP
   const res = await fetch(`${API_BASE_URL}/api/users/${userId}/index/`, { cache: "no-store" });
   if (!res.ok) throw new Error(`User index fetch failed: ${res.status}`);
   return res.json();
+}
+
+/** The small public card beside a listing: name, photo, join date and the professional roles an admin verified. */
+export interface ListerCard {
+  user_id: string;
+  full_name: string;
+  profile_image_url: string;
+  /** ISO date (YYYY-MM-DD) the account was created. */
+  member_since: string | null;
+  verified_roles: string[];
+}
+
+export async function getListerCard(userId: string): Promise<ListerCard | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/users/${userId}/lister-card/`, { cache: "no-store" });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 }
 
 
@@ -3232,10 +3393,62 @@ function lessonBody(input: LessonInput): FormData {
   });
   return form;
 }
-export const createCourseLesson = (input: LessonInput, token: string) =>
-  courseRequest<ManageLesson>("/manage/lessons/", token, { method: "POST", body: lessonBody(input) });
-export const updateCourseLesson = (id: string, input: LessonInput, token: string) =>
-  courseRequest<ManageLesson>(`/manage/lessons/${id}/`, token, { method: "PATCH", body: lessonBody(input) });
+export const MAX_LESSON_VIDEO_MB = 500;
+const LESSON_VIDEO_TYPES = ["video/mp4", "video/webm", "video/ogg", "video/quicktime"];
+
+/** Mirrors the server's rule for a lesson's video file, so a wrong or oversized file is caught before a long upload. */
+export function checkLessonVideo(file: File): MediaFileProblem | null {
+  if (!LESSON_VIDEO_TYPES.includes(file.type)) return { code: "unsupported" };
+  if (file.size > MAX_LESSON_VIDEO_MB * 1024 * 1024) return { code: "tooLarge", sizeMb: Math.ceil(file.size / 1024 / 1024), limitMb: MAX_LESSON_VIDEO_MB };
+  return null;
+}
+
+type FormSendOptions = { onProgress?: (percent: number) => void; signal?: AbortSignal };
+
+/** Sends a multipart form via XMLHttpRequest (fetch can't report upload progress). An expired sign-in is refreshed
+ * once and the form sent again. Resolves with the parsed JSON, or rejects with the server's message. */
+async function sendFormWithProgress<T>(method: "POST" | "PATCH", path: string, form: FormData, accessToken: string, options: FormSendOptions): Promise<T> {
+  const send = (token: string) => new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+    if (options.signal?.aborted) return reject(new DOMException("Upload cancelled", "AbortError"));
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, `${API_BASE_URL}/api${path}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) options.onProgress?.(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let body: unknown = null;
+      try { body = JSON.parse(xhr.responseText); } catch { /* a non-JSON error page from a proxy */ }
+      resolve({ status: xhr.status, body });
+    };
+    xhr.onerror = () => reject(new Error("Upload failed"));
+    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    options.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(form);
+  });
+
+  let token = accessToken;
+  if (accessTokenExpired(token)) {
+    const stored = localStorage.getItem("access_token");
+    token = stored && !accessTokenExpired(stored) ? stored : await refreshOnce();
+  }
+  let reply = await send(token);
+  if (reply.status === 401) reply = await send(await refreshOnce());
+  if (reply.status >= 200 && reply.status < 300) return reply.body as T;
+  const body = reply.body as Record<string, unknown> | null;
+  const detail = typeof body?.detail === "string" ? body.detail : body && typeof body === "object" ? Object.values(body).flat().join(" ") : "";
+  throw new Error(detail || `Request failed (${reply.status})`);
+}
+
+/** Saving a lesson with a video file reports how much of it has gone up (options.onProgress, 0-100) and can be cancelled. */
+export const createCourseLesson = (input: LessonInput, token: string, options?: FormSendOptions) =>
+  options?.onProgress
+    ? sendFormWithProgress<ManageLesson>("POST", "/manage/lessons/", lessonBody(input), token, options)
+    : courseRequest<ManageLesson>("/manage/lessons/", token, { method: "POST", body: lessonBody(input) });
+export const updateCourseLesson = (id: string, input: LessonInput, token: string, options?: FormSendOptions) =>
+  options?.onProgress
+    ? sendFormWithProgress<ManageLesson>("PATCH", `/manage/lessons/${id}/`, lessonBody(input), token, options)
+    : courseRequest<ManageLesson>(`/manage/lessons/${id}/`, token, { method: "PATCH", body: lessonBody(input) });
 export const deleteCourseLesson = (id: string, token: string) => courseRequest<void>(`/manage/lessons/${id}/`, token, { method: "DELETE" });
 
 export type QuestionInput = {
@@ -3256,6 +3469,52 @@ export interface JobApplicationCertificate {
   title: string;
 }
 
+export interface JobScreeningQuestion {
+  id?: string;
+  text: string;
+  kind: "YES_NO" | "TEXT";
+  required: boolean;
+  /** Only returned to the poster. */
+  ideal_answer?: "yes" | "no" | "";
+}
+
+export interface JobScreeningAnswer {
+  question_id: string;
+  question: string;
+  kind: string;
+  answer: string;
+  meets_ideal: boolean;
+}
+
+export interface ApplicantProfile {
+  headline: string;
+  summary: string;
+  skills: string[];
+  years_experience: number | null;
+  education: string;
+  experience: string;
+  languages: string;
+}
+
+/** The signed-in job seeker's saved profile, or null if they haven't made one. */
+export async function getMyApplicantProfile(accessToken: string): Promise<ApplicantProfile | null> {
+  const res = await fetch(`${API_BASE_URL}/api/my-applicant-profile/`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("Could not load your profile");
+  return res.json();
+}
+
+export async function saveMyApplicantProfile(input: ApplicantProfile, accessToken: string): Promise<ApplicantProfile> {
+  const res = await fetch(`${API_BASE_URL}/api/my-applicant-profile/`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(input),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(jobErrorMessage(data, "Could not save your profile"));
+  return data;
+}
+
 export interface JobApplicationItem {
   id: string;
   job_posting: string;
@@ -3268,15 +3527,131 @@ export interface JobApplicationItem {
   years_experience?: number | null;
   has_cv?: boolean;
   cv_filename?: string;
+  screening_answers?: JobScreeningAnswer[];
+  screening_passed?: boolean;
+  profile_snapshot?: Partial<ApplicantProfile>;
+  meets_experience?: boolean | null;
   certificates?: JobApplicationCertificate[];
   status: string;
   applied_at: string;
 }
 
-export async function listJobApplications(jobId: string, accessToken: string): Promise<JobApplicationItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/jobs/${jobId}/applications/`, { headers: { Authorization: `Bearer ${accessToken}` } });
+export interface JobApplicationFilters {
+  status?: string;
+  hasCv?: boolean;
+  minYears?: number;
+  q?: string;
+  screeningPassed?: boolean;
+  bestFirst?: boolean;
+}
+
+export async function listJobApplications(jobId: string, accessToken: string, filters: JobApplicationFilters = {}): Promise<JobApplicationItem[]> {
+  const params = new URLSearchParams();
+  if (filters.status) params.set("status", filters.status);
+  if (filters.hasCv) params.set("has_cv", "1");
+  if (filters.minYears) params.set("min_years", String(filters.minYears));
+  if (filters.q?.trim()) params.set("q", filters.q.trim());
+  if (filters.screeningPassed) params.set("screening", "passed");
+  if (filters.bestFirst) params.set("ordering", "best");
+  const res = await fetch(`${API_BASE_URL}/api/jobs/${jobId}/applications/${params.size ? `?${params}` : ""}`, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!res.ok) throw new Error("Could not fetch applications");
   return res.json();
+}
+
+export interface EmployerProfile {
+  name: string;
+  about: string;
+  website: string;
+  industry: string;
+  size: string;
+  logo_url: string;
+}
+
+/** The signed-in poster's company profile, or null if they haven't made one. */
+export async function getMyEmployerProfile(accessToken: string): Promise<EmployerProfile | null> {
+  const res = await fetch(`${API_BASE_URL}/api/my-employer-profile/`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("Could not load your company profile");
+  return res.json();
+}
+
+export async function saveMyEmployerProfile(
+  input: Pick<EmployerProfile, "name" | "about" | "website" | "industry" | "size">,
+  logo: File | null | undefined,
+  removeLogo: boolean,
+  accessToken: string,
+): Promise<EmployerProfile> {
+  const form = new FormData();
+  Object.entries(input).forEach(([key, value]) => form.append(key, value));
+  if (logo) form.append("logo", logo);
+  else if (removeLogo) form.append("remove_logo", "true");
+  const res = await fetch(`${API_BASE_URL}/api/my-employer-profile/`, { method: "PUT", headers: { Authorization: `Bearer ${accessToken}` }, body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(jobErrorMessage(data, "Could not save your company profile"));
+  return data;
+}
+
+/** A company's public page: its profile and currently open jobs. Null when it has none. */
+export interface PublicEmployer extends EmployerProfile {
+  id: string;
+  jobs: JobPosting[];
+}
+
+export async function getPublicEmployer(userId: string, accessToken?: string): Promise<PublicEmployer | null> {
+  if (!/^[0-9a-fA-F-]{32,36}$/.test(userId)) return null;
+  const res = await fetch(`${API_BASE_URL}/api/employers/${encodeURIComponent(userId)}/`, accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : undefined);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Company fetch failed: ${res.status}`);
+  return res.json();
+}
+
+export interface JobAlert {
+  id: string;
+  q: string;
+  role_category: string;
+  employment_type: string;
+  workplace_type: string;
+  quarter: string | null;
+  quarter_name: string | null;
+}
+
+export type JobAlertInput = Partial<Pick<JobAlert, "q" | "role_category" | "employment_type" | "workplace_type" | "quarter">>;
+
+export async function listJobAlerts(accessToken: string): Promise<JobAlert[]> {
+  const res = await fetch(`${API_BASE_URL}/api/job-alerts/`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) throw new Error("Could not load your job alerts");
+  return res.json();
+}
+
+export async function createJobAlert(input: JobAlertInput, accessToken: string): Promise<JobAlert> {
+  const res = await fetch(`${API_BASE_URL}/api/job-alerts/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(input),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(jobErrorMessage(data, "Could not create this alert"));
+  return data;
+}
+
+export async function deleteJobAlert(alertId: string, accessToken: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/job-alerts/${encodeURIComponent(alertId)}/`, { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) throw new Error("Could not delete this alert");
+}
+
+/** Open jobs similar to what the signed-in user applied to or set alerts for. */
+export async function listRecommendedJobs(accessToken: string): Promise<JobPosting[]> {
+  const res = await fetch(`${API_BASE_URL}/api/jobs/recommended/`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) return [];
+  return res.json();
+}
+
+/** Counts one open of a job's page; failures are ignored because analytics must never get in the way. */
+export function recordJobView(jobId: string, accessToken?: string | null): void {
+  void fetch(`${API_BASE_URL}/api/jobs/${encodeURIComponent(jobId)}/view/`, {
+    method: "POST",
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+  }).catch(() => undefined);
 }
 
 /** The signed-in user's own applications, newest first. */
@@ -3306,6 +3681,30 @@ export interface JobPostingInput {
   salary_min_xaf?: string | null;
   salary_max_xaf?: string | null;
   closes_at?: string | null;
+  seniority_level?: string;
+  requirements?: string;
+  benefits?: string;
+  skills?: string[];
+  min_experience_years?: number | null;
+  screening_questions?: JobScreeningQuestion[];
+  /** Set to true on update to delete the current cover image. */
+  remove_cover_image?: boolean;
+}
+
+/** JSON when there is no picture to send; multipart (null becomes "" so it still clears the field) when there is. */
+function jobRequestInit(method: "POST" | "PATCH", input: Partial<JobPostingInput>, cover: File | null | undefined, accessToken: string): RequestInit {
+  const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
+  if (!cover) {
+    return { method, headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(input) };
+  }
+  const form = new FormData();
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    // Lists (skills, screening questions) travel as JSON text in multipart, which the server parses.
+    form.append(key, value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value));
+  }
+  form.append("cover_image", cover);
+  return { method, headers, body: form };
 }
 
 /** Field errors from the server ({ field: ["message"] }) are joined into one readable message. */
@@ -3319,12 +3718,8 @@ function jobErrorMessage(data: unknown, fallback: string): string {
   return fallback;
 }
 
-export async function createJobPosting(input: JobPostingInput, accessToken: string): Promise<JobPosting> {
-  const res = await fetch(`${API_BASE_URL}/api/jobs/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-    body: JSON.stringify(input),
-  });
+export async function createJobPosting(input: JobPostingInput, accessToken: string, cover?: File | null): Promise<JobPosting> {
+  const res = await fetch(`${API_BASE_URL}/api/jobs/`, jobRequestInit("POST", input, cover, accessToken));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(jobErrorMessage(data, "Could not post this job")), { status: res.status });
   return data;
@@ -3334,12 +3729,9 @@ export async function updateJobPosting(
   jobId: string,
   input: Partial<JobPostingInput>,
   accessToken: string,
+  cover?: File | null,
 ): Promise<JobPosting> {
-  const res = await fetch(`${API_BASE_URL}/api/jobs/${encodeURIComponent(jobId)}/`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-    body: JSON.stringify(input),
-  });
+  const res = await fetch(`${API_BASE_URL}/api/jobs/${encodeURIComponent(jobId)}/`, jobRequestInit("PATCH", input, cover, accessToken));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(jobErrorMessage(data, "Could not update this job")), { status: res.status });
   return data;
@@ -3671,6 +4063,8 @@ export interface AdminConsoleSummary {
   pending_property_listings?: number;
   pending_hotels?: number;
   pending_venues?: number;
+  pending_guest_houses?: number;
+  pending_hostels?: number;
   pending_drivers?: number;
   open_welfare_alerts?: number;
   pending_withdrawals?: number;
@@ -4387,11 +4781,15 @@ export interface HostelSummary {
   places: number;
   housed_now: number;
   waiting: number;
+  /** False while Oaziland has not approved the hostel: students can't see or book it. */
+  verified: boolean;
 }
 
 export interface HostelOwnerRoomType extends Omit<HostelRoomType, "max_periods"> {
   is_active: boolean;
   rooms: string[];
+  /** How many rooms are under this type. */
+  room_count: number;
 }
 
 export interface HostelPlaceHolder {
@@ -4765,6 +5163,32 @@ export async function resolveAdminSosRide(rideId: string, accessToken: string) {
   return fetch(`${API_BASE_URL}/api/admin/sos-rides/${rideId}/resolve/`, { method: "POST", headers: adminHeaders(accessToken) });
 }
 
+/** A driver's SOS raised outside a trip (during a trip it appears as an AdminSosRide instead). */
+export interface AdminDriverSos {
+  id: number;
+  driver: AdminSosPerson | null;
+  driver_contact: { name: string; phone: string } | null;
+  vehicles: { make: string; model: string; plate_number: string }[];
+  is_online: boolean;
+  last_latitude: string | null;
+  last_longitude: string | null;
+  latitude: string | null;
+  longitude: string | null;
+  note: string;
+  raised_at: string;
+  resolved_at: string | null;
+}
+
+export async function listAdminDriverSos(accessToken: string, status: "open" | "resolved" | "all" = "open"): Promise<{ count: number; results: AdminDriverSos[] }> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/driver-sos/?status=${status}`, { headers: adminHeaders(accessToken), cache: "no-store" });
+  if (!res.ok) throw new Error(`Driver SOS fetch failed: ${res.status}`);
+  return res.json();
+}
+
+export async function resolveAdminDriverSos(id: number, accessToken: string) {
+  return fetch(`${API_BASE_URL}/api/admin/driver-sos/${id}/resolve/`, { method: "POST", headers: adminHeaders(accessToken) });
+}
+
 export const RIDE_ISSUE_CATEGORIES = [
   "FARE", "ROUTE", "DRIVER_BEHAVIOUR", "RIDER_BEHAVIOUR", "VEHICLE", "LOST_ITEM", "DAMAGE", "OTHER",
 ] as const;
@@ -5117,6 +5541,9 @@ export interface SocialPost {
   reaction_counts: Record<string, number>;
   comment_count: number;
   is_sponsored: boolean;
+  is_following_author: boolean;
+  is_saved: boolean;
+  edited_at: string | null;
 }
 
 export interface SocialPostPage {
@@ -5142,6 +5569,10 @@ export function listFeedPosts(accessToken?: string, page = 1): Promise<SocialPos
 
 export function listFollowingFeed(accessToken: string, page = 1): Promise<SocialPostPage> {
   return fetchPostPage("/api/posts/following/", page, accessToken);
+}
+
+export function listSavedPosts(accessToken: string, page = 1): Promise<SocialPostPage> {
+  return fetchPostPage("/api/posts/saved/", page, accessToken);
 }
 
 export function listMyPosts(accessToken: string, page = 1): Promise<SocialPostPage> {
@@ -5172,8 +5603,6 @@ export interface ReelListingPreview {
 export interface ReelPost extends SocialPost {
   author_username: string;
   author_avatar: string | null;
-  is_following_author: boolean;
-  is_saved: boolean;
   share_count: number;
   view_count: number;
   listing_preview: ReelListingPreview | null;
@@ -5223,6 +5652,27 @@ export async function getReel(postId: string, accessToken?: string): Promise<Ree
   return res.json();
 }
 
+export interface CreatorProfile {
+  user_id: string;
+  username: string;
+  full_name: string;
+  profile_image_url: string;
+  follower_count: number;
+  following_count: number;
+  video_count: number;
+  like_count: number;
+  view_count: number;
+  is_me: boolean;
+  is_following: boolean;
+}
+
+export async function getCreatorProfile(userId: string, accessToken?: string): Promise<CreatorProfile> {
+  let res = await fetch(`${API_BASE_URL}/api/posts/creator/${userId}/`, { headers: bearer(accessToken), cache: "no-store" });
+  if (res.status === 401 && accessToken) res = await fetch(`${API_BASE_URL}/api/posts/creator/${userId}/`, { cache: "no-store" });
+  if (!res.ok) throw Object.assign(new Error("Could not load creator"), { status: res.status });
+  return res.json();
+}
+
 export async function listTrendingVideoTags(): Promise<{ name: string; count: number }[]> {
   const res = await fetch(`${API_BASE_URL}/api/posts/trending-tags/`, { cache: "no-store" });
   if (!res.ok) return [];
@@ -5249,6 +5699,82 @@ export async function recordReelShare(postId: string, channel: "WHATSAPP" | "FAC
   return res.json();
 }
 
+/** Asks the server for the watermarked copy of a video; returns the short-lived link to download it from. */
+export async function prepareVideoDownload(postId: string, accessToken: string): Promise<{ url: string; filename: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/posts/${postId}/download/`, { method: "POST", headers: bearer(accessToken) });
+  if (!res.ok) throw new Error("Could not prepare the download");
+  return res.json();
+}
+
+// Creator analytics and "who liked / who follows" lists — only ever returned to the video's own author.
+export interface DailyCount { date: string; count: number }
+
+export interface VideoAnalytics {
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  saves: number;
+  engagement_rate: number;
+  reaction_counts: Record<string, number>;
+  shares_by_channel: Record<string, number>;
+  likes_by_day: DailyCount[];
+}
+
+export interface VideoPerson {
+  id: string;
+  name: string;
+  username: string;
+  avatar: string | null;
+  at: string;
+  is_following: boolean;
+}
+
+export interface VideoLiker extends VideoPerson { emoji: string }
+export interface AudienceMember extends VideoPerson { follows_me: boolean }
+
+export interface PeoplePage<T> {
+  count: number;
+  next: string | null;
+  results: T[];
+}
+
+export interface CreatorInsights {
+  video_count: number;
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  saves: number;
+  follower_count: number;
+  following_count: number;
+  new_followers_30d: number;
+  followers_by_day: DailyCount[];
+  likes_by_day: DailyCount[];
+  top_videos: { id: string; caption: string; view_count: number; like_count: number; comment_count: number; video_url: string | null }[];
+}
+
+async function getOwnerJson<T>(path: string, accessToken: string): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, { headers: bearer(accessToken), cache: "no-store" });
+  if (!res.ok) throw new Error("Could not load analytics");
+  return res.json();
+}
+
+const peoplePage = <T,>(data: PeoplePage<T>): PeoplePage<T> => ({ count: data.count ?? 0, next: data.next ?? null, results: data.results ?? [] });
+
+const browserTz = () => encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+
+export const getVideoAnalytics = (postId: string, accessToken: string) =>
+  getOwnerJson<VideoAnalytics>(`/api/posts/${postId}/analytics/?tz=${browserTz()}`, accessToken);
+
+export const listVideoLikers = (postId: string, accessToken: string, page = 1) =>
+  getOwnerJson<PeoplePage<VideoLiker>>(`/api/posts/${postId}/likers/?page=${page}`, accessToken).then(peoplePage);
+
+export const getCreatorInsights = (accessToken: string) => getOwnerJson<CreatorInsights>(`/api/posts/insights/?tz=${browserTz()}`, accessToken);
+
+export const listAudience = (type: "followers" | "following", accessToken: string, page = 1) =>
+  getOwnerJson<PeoplePage<AudienceMember>>(`/api/posts/audience/?type=${type}&page=${page}`, accessToken).then(peoplePage);
+
 export type CreatePostErrorKind = "moderation" | "validation" | "network" | "auth";
 
 export class CreatePostError extends Error {
@@ -5260,7 +5786,7 @@ export class CreatePostError extends Error {
 }
 
 export async function createPost(
-  payload: { caption: string; post_type?: "STANDARD" | "REEL"; tags?: string[]; linked_listing_id?: string; media_urls?: string[] },
+  payload: { caption: string; post_type?: "STANDARD" | "REEL" | "STORY"; tags?: string[]; linked_listing_id?: string; media_urls?: string[] },
   accessToken: string
 ): Promise<{ id: string } & Record<string, unknown>> {
   let res: Response;
@@ -5326,11 +5852,102 @@ export async function reportPost(postId: string, reason: PostReportReason, acces
 export interface PostComment {
   id: string;
   post: string;
+  parent?: string | null;
   author: string;
   author_name: string;
+  author_avatar?: string | null;
   is_mine: boolean;
   text: string;
   created_at: string;
+  edited_at?: string | null;
+  replies?: PostComment[];
+}
+
+export interface PostCommentPage {
+  count: number;
+  next: string | null;
+  results: PostComment[];
+}
+
+/** One page of a post's top-level comments, each with its replies. */
+export async function getPostCommentsPage(postId: string, page: number, accessToken?: string): Promise<PostCommentPage> {
+  const res = await fetch(`${API_BASE_URL}/api/posts/${postId}/comments/?page=${page}`, {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+  if (!res.ok) throw new Error("Could not fetch comments");
+  const data = await res.json();
+  return { count: data.count ?? 0, next: data.next ?? null, results: data.results ?? [] };
+}
+
+export async function editPostComment(commentId: string, text: string, accessToken: string): Promise<PostComment> {
+  const res = await fetch(`${API_BASE_URL}/api/comments/${commentId}/`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ text }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(firstApiMessage(data) || "Could not edit comment");
+  return data;
+}
+
+function firstApiMessage(data: unknown): string {
+  if (!data || typeof data !== "object") return "";
+  const value = Object.values(data as Record<string, unknown>).flat()[0];
+  return typeof value === "string" ? value : "";
+}
+
+export async function getPost(postId: string, accessToken?: string): Promise<SocialPost> {
+  let res = await fetch(`${API_BASE_URL}/api/posts/${postId}/`, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}, cache: "no-store" });
+  if (res.status === 401 && accessToken) res = await fetch(`${API_BASE_URL}/api/posts/${postId}/`, { cache: "no-store" });
+  if (!res.ok) throw new Error(res.status === 404 ? "not_found" : "Could not load the post");
+  return res.json();
+}
+
+export async function editPost(postId: string, payload: { caption: string; tags: string[] }, accessToken: string): Promise<SocialPost> {
+  const res = await fetch(`${API_BASE_URL}/api/posts/${postId}/`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(firstApiMessage(data) || "Could not save your changes");
+  return data;
+}
+
+export interface StoryPost extends SocialPost {
+  seen: boolean;
+  /** How many people watched: only given to the story's author. */
+  viewer_count: number | null;
+}
+
+export interface StoryGroup {
+  author: string;
+  author_name: string;
+  is_mine: boolean;
+  all_seen: boolean;
+  posts: StoryPost[];
+}
+
+export interface StoryViewer {
+  id: string;
+  name: string;
+  viewed_at: string;
+}
+
+export async function markStorySeen(postId: string, accessToken: string): Promise<void> {
+  await fetch(`${API_BASE_URL}/api/posts/${postId}/story-view/`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } });
+}
+
+export async function getStoryViewers(postId: string, accessToken: string): Promise<{ count: number; viewers: StoryViewer[] }> {
+  const res = await fetch(`${API_BASE_URL}/api/posts/${postId}/story-viewers/`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
+  if (!res.ok) throw new Error("Could not load viewers");
+  return res.json();
+}
+
+export async function listStories(accessToken: string): Promise<StoryGroup[]> {
+  const res = await fetch(`${API_BASE_URL}/api/posts/stories/`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
+  if (!res.ok) return [];
+  return res.json();
 }
 
 export async function getPostComments(postId: string, accessToken?: string): Promise<PostComment[]> {
@@ -5341,11 +5958,11 @@ export async function getPostComments(postId: string, accessToken?: string): Pro
   return res.json();
 }
 
-export async function addPostComment(postId: string, text: string, accessToken: string): Promise<PostComment> {
+export async function addPostComment(postId: string, text: string, accessToken: string, parentId?: string): Promise<PostComment> {
   const res = await fetch(`${API_BASE_URL}/api/comments/`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-    body: JSON.stringify({ post: postId, text }),
+    body: JSON.stringify({ post: postId, text, ...(parentId ? { parent: parentId } : {}) }),
   });
   if (!res.ok) throw new Error("Could not add comment");
   return res.json();
@@ -5444,6 +6061,34 @@ export async function completeMfaLogin(challengeId: string, code: string): Promi
 // ---------------------------------------------------------------------------
 // Job postings — mirrors the real backend API exactly.
 // ---------------------------------------------------------------------------
+export interface JobFeatureOption {
+  duration_unit: "DAILY" | "MONTHLY";
+  unit_price_xaf: string;
+  max_quantity: number;
+}
+
+export async function getJobFeatureOptions(): Promise<JobFeatureOption[]> {
+  const res = await fetch(`${API_BASE_URL}/api/job-feature-options/`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Could not load the featuring prices");
+  return (await res.json()).options;
+}
+
+/** Pays to show a job first, with a Featured badge, for the chosen days. */
+export async function featureJobPosting(
+  jobId: string,
+  payload: { duration_unit: "DAILY" | "MONTHLY"; quantity: number; pay_with: "WALLET" | "MOMO"; phone_number?: string },
+  accessToken: string,
+): Promise<{ id: string; featured_until: string; price_xaf: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/jobs/${encodeURIComponent(jobId)}/feature/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ phone_number: "", ...payload }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(jobErrorMessage(data, "Could not feature this job"));
+  return data;
+}
+
 export interface JobPosting {
   id: string;
   posted_by: string;
@@ -5462,6 +6107,23 @@ export interface JobPosting {
   status: string;
   posted_at: string;
   closes_at: string | null;
+  /** Absolute URL of the poster's cover picture; "" when none. */
+  cover_image_url?: string;
+  seniority_level?: string;
+  requirements?: string;
+  benefits?: string;
+  skills?: string[];
+  min_experience_years?: number | null;
+  screening_questions?: JobScreeningQuestion[];
+  employer_logo_url?: string;
+  employer_about?: string;
+  employer_website?: string;
+  has_employer_page?: boolean;
+  /** A paid Featured boost is running until featured_until. */
+  is_featured?: boolean;
+  featured_until?: string | null;
+  /** Only returned to the poster. */
+  view_count?: number;
   application_count: number;
   is_open: boolean;
   /** The signed-in viewer's own application status for this job; null if they haven't applied. */
@@ -5504,10 +6166,21 @@ export async function getJobPosting(jobId: string): Promise<JobPosting | null> {
   return res.json();
 }
 
+/** The job as its poster sees it, including views and the preferred screening answers hidden from everyone else. */
+export async function getJobPostingAsOwner(jobId: string, accessToken: string): Promise<JobPosting | null> {
+  const res = await fetch(`${API_BASE_URL}/api/jobs/${encodeURIComponent(jobId)}/`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) return null;
+  return res.json();
+}
+
 export interface JobApplyInput {
   coverMessage?: string;
   yearsExperience?: number | null;
   cvFile?: File | null;
+  /** Answers keyed by screening question id ("yes"/"no" or short text). */
+  screeningAnswers?: Record<string, string>;
+  /** Send the signed-in user's saved profile (snapshotted by the server) instead of, or alongside, a CV. */
+  useProfile?: boolean;
 }
 
 export async function applyToJob(
@@ -5517,6 +6190,7 @@ export async function applyToJob(
 ): Promise<JobApplicationItem> {
   const input: JobApplyInput =
     typeof inputOrMessage === "string" ? { coverMessage: inputOrMessage } : inputOrMessage;
+  const answers = input.screeningAnswers ?? {};
 
   let res: Response;
   if (input.cvFile) {
@@ -5525,6 +6199,8 @@ export async function applyToJob(
     if (input.yearsExperience !== null && input.yearsExperience !== undefined) {
       formData.append("years_experience", String(input.yearsExperience));
     }
+    formData.append("screening_answers", JSON.stringify(answers));
+    if (input.useProfile) formData.append("use_profile", "true");
     formData.append("cv_file", input.cvFile);
     res = await fetch(`${API_BASE_URL}/api/jobs/${jobId}/apply/`, {
       method: "POST",
@@ -5532,7 +6208,8 @@ export async function applyToJob(
       body: formData,
     });
   } else {
-    const payload: Record<string, unknown> = { cover_message: input.coverMessage ?? "" };
+    const payload: Record<string, unknown> = { cover_message: input.coverMessage ?? "", screening_answers: answers };
+    if (input.useProfile) payload.use_profile = true;
     if (input.yearsExperience !== null && input.yearsExperience !== undefined) {
       payload.years_experience = input.yearsExperience;
     }
@@ -7631,6 +8308,28 @@ export interface SosEmergencyContactResult {
   name: string;
   phone: string;
   status: "sent" | "not_delivered" | "failed";
+}
+
+/** A driver asks for help. On a trip it goes out on that ride (ride_id set); otherwise it is a standalone alert. */
+export async function raiseDriverSos(
+  accessToken: string,
+  coords?: { latitude: number; longitude: number },
+  note?: string,
+): Promise<{ ride_id: string | null; sos_id: number | null; admins_alerted: number; emergency_contact: SosEmergencyContactResult | null }> {
+  const body: Record<string, string> = {};
+  if (coords) {
+    body.latitude = coords.latitude.toFixed(7);
+    body.longitude = coords.longitude.toFixed(7);
+  }
+  if (note?.trim()) body.note = note.trim();
+  const res = await fetch(`${API_BASE_URL}/api/my-driver-profile/sos/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not raise the SOS");
+  return data;
 }
 
 export async function raiseRideSos(

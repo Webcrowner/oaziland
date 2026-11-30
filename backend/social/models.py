@@ -75,6 +75,7 @@ class Post(models.Model):
     expires_at = models.DateTimeField(null=True, blank=True)  # set for STORY/STATUS only
     view_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+    edited_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "posts"
@@ -176,6 +177,8 @@ class Reaction(models.Model):
 class Comment(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="comments")
+    # One level of replies: a reply's parent is always a top-level comment on the same post.
+    parent = models.ForeignKey("self", on_delete=models.CASCADE, null=True, blank=True, related_name="replies")
     text = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
     edited_at = models.DateTimeField(null=True, blank=True)
@@ -266,6 +269,17 @@ class ShareEvent(models.Model):
 
     class Meta:
         db_table = "share_events"
+
+
+class StoryView(models.Model):
+    """Someone has watched a story: drives the seen ring in the stories bar and the viewer list the author sees."""
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="story_views")
+    viewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="story_views")
+    viewed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "story_views"
+        constraints = [models.UniqueConstraint(fields=["post", "viewer"], name="one_story_view_per_viewer")]
 
 
 class ReferralStatus(models.TextChoices):

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from property.models import PropertyAssetPhoto
 from property.serializers import OwnerRoleSerializerMixin
+from property.agent_listing import AgentListedFieldsMixin
 from .models import Hotel, RoomType, Reservation
 
 
@@ -16,7 +17,7 @@ class PropertyAssetPhotoSerializer(serializers.ModelSerializer):
         fields = ["id", "url", "media_type", "is_primary", "uploaded_at"]
 
 
-class HotelSerializer(OwnerRoleSerializerMixin, serializers.ModelSerializer):
+class HotelSerializer(OwnerRoleSerializerMixin, AgentListedFieldsMixin, serializers.ModelSerializer):
     room_types = serializers.SerializerMethodField()
     from_price_xaf = serializers.SerializerMethodField()
     quarter_name = serializers.CharField(source="quarter.name", read_only=True)
@@ -55,10 +56,10 @@ class HotelSerializer(OwnerRoleSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = Hotel
         fields = [
-            "id", "owner", "owner_name", "lister_role", "lister_average_rating", "lister_rating_count", "name", "star_rating", "amenities", "verified", "quarter", "quarter_name",
-            "latitude", "longitude", "description", "total_rooms", "room_types", "from_price_xaf", "photos",
+            "id", "owner", "owner_name", "lister_role", "lister_average_rating", "lister_rating_count", "name", "star_rating", "amenities", "verified", "listed_by", "listed_by_name", "my_access", "quarter", "quarter_name",
+            "latitude", "longitude", "description", "total_rooms", "room_types", "from_price_xaf", "photos", "listing_state",
         ]
-        read_only_fields = ["verified", "description"]
+        read_only_fields = ["verified", "description", "listed_by"]
 
 
 class HotelCreateSerializer(serializers.Serializer):
@@ -68,6 +69,8 @@ class HotelCreateSerializer(serializers.Serializer):
     least one real room type; a hotel with zero room types isn't
     actually bookable, so isn't a useful thing to create."""
     quarter = serializers.UUIDField()
+    # An agent listing for a landlord gives the landlord's phone number or username; the landlord stays the owner.
+    landlord = serializers.CharField(required=False, allow_blank=True, max_length=150)
     name = serializers.CharField(required=False, allow_blank=True, max_length=200)
     star_rating = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=5)
     latitude = serializers.DecimalField(max_digits=10, decimal_places=7, required=False, allow_null=True, min_value=-90, max_value=90)

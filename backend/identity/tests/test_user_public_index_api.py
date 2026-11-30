@@ -53,6 +53,7 @@ def test_user_public_index_api_with_hotels_and_hostels_and_apartments(test_quart
         owner=owner,
         owner_profile=owner_profile,
         quarter=test_quarter,
+        verified=True,
         type="STUDENT_HOSTEL",
         property_type="BLOCK",
     )
@@ -172,7 +173,7 @@ def test_user_public_index_api_with_technician_and_driver(test_quarter):
     assert data["technician"]["coverage_quarter_name"] == "Akwa"
 
     assert data["driver"]["is_verified"] is True
-    assert data["driver"]["license_number"] == "DL-YAO-2026"
+    assert "license_number" not in data["driver"]
     assert data["driver"]["completed_rides"] == 1
     assert len(data["driver"]["vehicles"]) == 1
     assert data["driver"]["vehicles"][0]["plate_number"] == "LT-102-AB"

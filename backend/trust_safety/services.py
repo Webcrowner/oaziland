@@ -173,6 +173,7 @@ def get_admin_console_summary():
     from property.models import Listing, ListingStatus
     from hotels.models import Hotel
     from events.models import Venue
+    from property.models import GuestHouseLodge
     from marketplace.models import DriverProfile
     from student_hostels.models import StudentHostel, WelfareAlert
     from identity.models import User, AgentProfile, LandlordProfile, TechnicianProfile, AccountStatus
@@ -213,6 +214,8 @@ def get_admin_console_summary():
         "pending_property_listings": Listing.objects.filter(status=ListingStatus.PENDING_REVIEW).count(),
         "pending_hotels": Hotel.objects.filter(verified=False).count(),
         "pending_venues": Venue.objects.filter(verified=False).count(),
+        "pending_guest_houses": GuestHouseLodge.objects.filter(verified=False).count(),
+        "pending_hostels": StudentHostel.objects.filter(verified=False).count(),
         "pending_drivers": DriverProfile.objects.filter(is_verified=False).count(),
         "open_welfare_alerts": WelfareAlert.objects.filter(resolved_at__isnull=True).count(),
         "pending_withdrawals": WithdrawalRequest.objects.filter(status=WithdrawalStatus.PENDING).count(),

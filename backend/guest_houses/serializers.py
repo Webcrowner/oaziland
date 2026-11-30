@@ -23,6 +23,17 @@ class GuestHouseLodgeSerializer(OwnerRoleSerializerMixin, serializers.ModelSeria
     room_types = serializers.SerializerMethodField()
     from_price_xaf = serializers.SerializerMethodField()
     total_rooms = serializers.SerializerMethodField()
+    listed_by_name = serializers.CharField(source="listed_by.full_name", read_only=True, default=None)
+    my_access = serializers.SerializerMethodField()
+
+    def get_my_access(self, guest_house) -> str | None:
+        """"owner", "agent" (listed it for the owner) or None for everyone else."""
+        user = getattr(self.context.get("request"), "user", None)
+        if not (user and user.is_authenticated):
+            return None
+        if guest_house.owner_id == user.id:
+            return "owner"
+        return "agent" if guest_house.listed_by_id == user.id else None
 
     def get_photos(self, guest_house) -> list[dict]:
         return PropertyAssetPhotoSerializer(guest_house.asset_photos.all(), many=True).data
@@ -32,7 +43,7 @@ class GuestHouseLodgeSerializer(OwnerRoleSerializerMixin, serializers.ModelSeria
         from hotels.room_types import room_types_data
         user = getattr(self.context.get("request"), "user", None)
         for_owner = self.context.get("for_owner") or bool(
-            user and user.is_authenticated and (guest_house.owner_id == user.id or hasattr(user, "admin_profile"))
+            user and user.is_authenticated and (guest_house.owner_id == user.id or guest_house.listed_by_id == user.id or hasattr(user, "admin_profile"))
         )
         return room_types_data(guest_house, for_owner=for_owner)
 
@@ -48,18 +59,18 @@ class GuestHouseLodgeSerializer(OwnerRoleSerializerMixin, serializers.ModelSeria
         fields = [
             "id", "owner", "owner_name", "lister_role", "lister_average_rating", "lister_rating_count", "name", "is_coastal_leisure",
             "quarter", "quarter_name", "finish_level", "latitude", "longitude", "description", "amenities", "photos",
-            "total_rooms", "room_types", "from_price_xaf",
+            "total_rooms", "room_types", "from_price_xaf", "listing_state", "verified", "listed_by", "listed_by_name", "my_access",
         ]
-        read_only_fields = ["description"]
+        read_only_fields = ["description", "verified", "listed_by"]
 
 
 class GuestHouseLodgeCreateSerializer(serializers.Serializer):
     """Write-only input for real guest house creation — the actual
     gap this closes: GuestHouseLodgeViewSet was ReadOnlyModelViewSet,
-    meaning no real owner could ever list their own property. No
-    verification gate here (unlike Hotel/Venue) — matches the model's
-    own real fields, which never had a verified flag at all."""
+    meaning no real owner could ever list their own property. New guest houses start unverified until an admin approves."""
     quarter = serializers.UUIDField()
+    # An agent listing for a landlord gives the landlord's phone number or username; the landlord stays the owner.
+    landlord = serializers.CharField(required=False, allow_blank=True, max_length=150)
     name = serializers.CharField(required=False, allow_blank=True, max_length=200)
     # Optional first room types, same shape as POST /api/guest-houses/<id>/room-types/.
     room_types = serializers.ListField(child=serializers.DictField(), required=False, default=list, max_length=20)

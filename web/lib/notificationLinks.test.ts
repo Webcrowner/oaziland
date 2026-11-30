@@ -26,6 +26,11 @@ describe("notificationHref", () => {
     expect(notificationHref({ kind: "ride", id: "r1" })).toBe("/oazigo/trips");
   });
 
+  it("links feed activity to the post and a new follower to their profile", () => {
+    expect(notificationHref({ kind: "post", id: "p1" })).toBe("/feed/p1");
+    expect(notificationHref({ kind: "user", id: "u 1" })).toBe("/user/u%201");
+  });
+
   it("does not link unknown kinds", () => {
     expect(notificationHref({ kind: "something_new", id: "1" })).toBeNull();
   });

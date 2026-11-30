@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, Linking } from "react-native";
+import PhoneInput from "../components/PhoneInput";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { registerUser, type SignupRole } from "../lib/api";
@@ -10,7 +11,7 @@ const STRINGS = {
   en: {
     title: "Create your account",
     username: "Username",
-    phone: "Phone number (+237...)",
+    phone: "Phone number",
     password: "Password",
     roleLabel: "What do you want to do on Oaziland?",
     register: "Register",
@@ -95,7 +96,7 @@ export default function RegisterScreen({ navigation }: Props) {
       <Text style={styles.title}>{s.title}</Text>
 
       <TextInput style={styles.input} placeholder={s.username} value={form.username} onChangeText={(v) => setForm({ ...form, username: v })} autoCapitalize="none" />
-      <TextInput style={styles.input} placeholder={s.phone} value={form.phone} onChangeText={(v) => setForm({ ...form, phone: v })} keyboardType="phone-pad" />
+      <PhoneInput style={styles.input} accessibilityLabel={s.phone} value={form.phone} onChangeText={(v) => setForm({ ...form, phone: v })} />
       <TextInput style={styles.input} placeholder={s.password} value={form.password} onChangeText={(v) => setForm({ ...form, password: v })} secureTextEntry />
 
       <Text style={styles.label}>{s.roleLabel}</Text>

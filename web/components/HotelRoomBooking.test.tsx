@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import HotelRoomBooking from "./HotelRoomBooking";
 import { renderWithIntl } from "./oazigo/test-utils";
 import type { Hotel } from "@/lib/api";
@@ -40,5 +40,22 @@ describe("HotelRoomBooking", () => {
     expect(getHotelAvailability).toHaveBeenLastCalledWith("hotels", "h-1", "2030-05-01", "2030-05-03");
     expect(screen.getByText("2 rooms left")).toBeTruthy();
     expect(screen.getByText("Sold out for your dates")).toBeTruthy();
+  });
+
+  it("lets the guest pick dates inside the room pop-up and book from there", async () => {
+    getHotelAvailability.mockResolvedValue({
+      check_in: "2030-05-01", check_out: "2030-05-03",
+      room_types: [{ room_type: "rt-1", rooms_free: 2, nights: 2, total_xaf: "56000" }],
+    });
+    renderWithIntl(<HotelRoomBooking hotel={hotel} title="Bonapriso Residence" />);
+    fireEvent.click(screen.getByRole("button", { name: /Standard single/ }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Choose dates to book" })).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Check-in"), { target: { value: "2030-05-01" } });
+    fireEvent.change(within(dialog).getByLabelText("Check-out"), { target: { value: "2030-05-03" } });
+
+    expect(await within(dialog).findByText("2 nights: 56,000 XAF in total")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Book this room" })).toBeTruthy();
   });
 });

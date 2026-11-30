@@ -9,8 +9,9 @@ import {
 } from "@/lib/api";
 import { IconChevronRight, IconSearch, IconX } from "@/components/Icons";
 import { loginHref } from "@/lib/authRedirect";
-import { PlusIcon } from "@/components/videos/VideoIcons";
+import { ChartIcon, PlusIcon } from "@/components/videos/VideoIcons";
 import VideoSlide from "@/components/videos/VideoSlide";
+import VideoInsightsSheet from "@/components/videos/VideoInsightsSheet";
 import CommentsSheet from "@/components/videos/CommentsSheet";
 import ShareSheet from "@/components/videos/ShareSheet";
 import MoreSheet from "@/components/videos/MoreSheet";
@@ -54,6 +55,7 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [shareFor, setShareFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
+  const [insights, setInsights] = useState<{ id: string; tab: "overview" | "likes" } | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -239,7 +241,7 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
     function onKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      if (commentsFor || shareFor || moreFor || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (commentsFor || shareFor || moreFor || insights || e.metaKey || e.ctrlKey || e.altKey) return;
       const active = postsRef.current[activeIndex];
       switch (e.key) {
         case "ArrowDown": case "PageDown": e.preventDefault(); scrollToIndex(activeIndex + 1); break;
@@ -257,7 +259,7 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeIndex, commentsFor, shareFor, moreFor, scrollToIndex, toggleMute, handleLike]);
+  }, [activeIndex, commentsFor, shareFor, moreFor, insights, scrollToIndex, toggleMute, handleLike]);
 
   function clearFilters() {
     setTerm(""); setTag(""); setAuthor(""); setSearchInput("");
@@ -285,6 +287,7 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
   const commentsPost = posts.find((p) => p.id === commentsFor) ?? null;
   const sharePost = posts.find((p) => p.id === shareFor) ?? null;
   const morePost = posts.find((p) => p.id === moreFor) ?? null;
+  const insightsPost = insights ? posts.find((p) => p.id === insights.id) ?? null : null;
   const filterLabel = tag
     ? t("showingTag", { tag })
     : term
@@ -341,6 +344,14 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
           >
             <IconSearch size={20} />
           </button>
+          {loggedIn && (
+            <Link
+              href="/videos/studio" aria-label={t("studio")} title={t("studio")}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/30 backdrop-blur-sm hover:bg-white/20"
+            >
+              <ChartIcon size={20} />
+            </Link>
+          )}
           <Link
             href="/videos/create"
             className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-amber-400 px-3.5 text-sm font-extrabold text-slate-900 hover:bg-amber-300"
@@ -417,6 +428,7 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
                   onOpenComments={(p) => setCommentsFor(p.id)}
                   onOpenShare={(p) => setShareFor(p.id)}
                   onOpenMore={(p) => setMoreFor(p.id)}
+                  onOpenInsights={(p, tab) => setInsights({ id: p.id, tab })}
                   onTagClick={pickTag}
                   onViewed={handleViewed}
                 />
@@ -447,6 +459,9 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
           post={sharePost} loggedIn={loggedIn} onClose={() => setShareFor(null)}
           onShared={(id, count) => updatePost(id, { share_count: count })}
         />
+      )}
+      {insightsPost && insights && (
+        <VideoInsightsSheet post={insightsPost} initialTab={insights.tab} onClose={() => setInsights(null)} />
       )}
       {morePost && (
         <MoreSheet

@@ -17,6 +17,14 @@ def room_type_error(exc):
     return Response({"detail": str(exc)}, status=code)
 
 
+def can_manage_place(place, user) -> bool:
+    """The owner, the agent who listed the place for its owner (guest houses only), or an admin."""
+    user_id = getattr(user, "id", None)
+    if user_id is None:
+        return False
+    return place.owner_id == user_id or getattr(place, "listed_by_id", None) == user_id or hasattr(user, "admin_profile")
+
+
 class MineListMixin:
     """`GET .../?mine=1` lists every place the signed-in user owns (including ones not yet verified or taken down),
     unpaginated, so an owner's dashboard never misses a place that would fall past the first page of public
@@ -47,11 +55,12 @@ class RoomTypeActionsMixin:
         raise NotImplementedError
 
     def _owner_act(self, request, work):
-        """Runs `work(place, data)` for the place's owner (or an admin), returning the place as its owner sees it."""
+        """Runs `work(place, data)` for the place's owner, the agent who listed it for them, or an admin,
+        returning the place as its owner sees it."""
         from .room_types import RoomTypeError
 
         place = self.get_object()
-        if place.owner_id != request.user.id and not hasattr(request.user, "admin_profile"):
+        if not can_manage_place(place, request.user):
             return Response({"detail": "Only the owner can manage these rooms."}, status=status.HTTP_403_FORBIDDEN)
         try:
             work(place, request.data)

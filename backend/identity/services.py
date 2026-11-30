@@ -350,6 +350,19 @@ def verified_roles_for(user) -> list[str]:
     return verified_roles(user)
 
 
+def get_lister_card(user) -> dict:
+    """The few public facts shown on a listing's lister card: name, photo, when they joined and which professional
+    roles an admin has verified. Deliberately small (no portfolio, phone number or ratings), so it is cheap enough to
+    fetch on every listing page, unlike get_user_public_index."""
+    return {
+        "user_id": str(user.id),
+        "full_name": user.full_name or user.username,
+        "profile_image_url": user.profile_image_url,
+        "member_since": user.date_joined.date().isoformat() if user.date_joined else None,
+        "verified_roles": verified_roles_for(user),
+    }
+
+
 def get_user_public_index(user):
     from django.db.models import Avg
     from social.models import Rating
@@ -377,8 +390,6 @@ def get_user_public_index(user):
         roles.append("driver")
     if hasattr(user, "student_profile"):
         roles.append("student")
-    if not roles:
-        roles.append("user")
 
     # Ratings
     ratings = Rating.objects.filter(subject_user=user)
@@ -409,7 +420,7 @@ def get_user_public_index(user):
 
     # 3. Owned Student Hostels
     owned_hostels = []
-    for sh in StudentHostel.objects.filter(owner=user).prefetch_related("asset_photos", "units"):
+    for sh in StudentHostel.objects.filter(owner=user, verified=True, deleted_at__isnull=True).prefetch_related("asset_photos", "units"):
         primary_photo = sh.asset_photos.filter(is_primary=True).first() or sh.asset_photos.first()
         from student_hostels.models import HostelUnit
         units = HostelUnit.objects.filter(building=sh.building_ptr)
@@ -427,7 +438,7 @@ def get_user_public_index(user):
 
     # 4. Owned Guest Houses & Lodges
     owned_guest_houses = []
-    for gh in GuestHouseLodge.objects.filter(owner=user, deleted_at__isnull=True).prefetch_related("asset_photos", "room_types"):
+    for gh in GuestHouseLodge.objects.filter(owner=user, verified=True, deleted_at__isnull=True).prefetch_related("asset_photos", "room_types"):
         primary_photo = gh.asset_photos.filter(is_primary=True).first() or gh.asset_photos.first()
         offered_rates = [rt.base_rate_xaf for rt in gh.room_types.all() if rt.is_active]
         owned_guest_houses.append({
@@ -538,7 +549,7 @@ def get_user_public_index(user):
             for v in dp.vehicles.all()
         ]
         driver_info = {
-            "license_number": dp.license_number,
+            # The licence number is a personal ID document: admins see it, the public profile does not.
             "is_verified": dp.is_verified,
             "completed_rides": completed_rides,
             "vehicles": vehicles_data,
@@ -554,12 +565,34 @@ def get_user_public_index(user):
             "is_international_student": sp.is_international_student,
         }
 
+    # 10. Other public pages this user has: their marketplace shop and their company (employer) page, so one link
+    # or QR code leads to everything they offer.
+    from marketplace.shops import live_listings, profile_of
+    shop_listing_count = live_listings(user).count()
+    marketplace_shop = None
+    if shop_listing_count:
+        marketplace_shop = {"name": profile_of(user).name or user.full_name or user.username, "listing_count": shop_listing_count}
+    company = None
+    employer = getattr(user, "employer_profile", None)
+    if employer is not None:
+        from careers.services import job_is_open
+        from careers.models import JobPosting
+        open_jobs = sum(1 for job in JobPosting.objects.filter(posted_by=user, status="OPEN") if job_is_open(job))
+        company = {"name": employer.name, "logo_url": employer.logo.url if employer.logo else "", "open_jobs": open_jobs}
+
+    # A shop with live listings and an employer page are roles too, so they get a badge beside "landlord" or "driver".
+    if marketplace_shop:
+        roles.append("seller")
+    if company:
+        roles.append("employer")
+    if not roles:
+        roles.append("user")
+
     return {
         "user_id": str(user.id),
         "username": user.username,
         "full_name": user.full_name or user.username,
         "profile_image_url": user.profile_image_url,
-        "phone": user.phone,
         "roles": roles,
         "verified_roles": verified_roles_for(user),
         "is_kyc_verified": is_kyc,
@@ -569,6 +602,8 @@ def get_user_public_index(user):
         "technician": technician_info,
         "driver": driver_info,
         "student": student_info,
+        "marketplace_shop": marketplace_shop,
+        "company": company,
         "stats": {
             "hotels_count": len(owned_hotels),
             "hostels_count": len(owned_hostels),

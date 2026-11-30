@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Alert, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { deletePost, reportPost, type PostReportReason, type ReelPost } from "../../lib/api";
+import { Alert, Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { deletePost, prepareVideoDownload, reportPost, type PostReportReason, type ReelPost } from "../../lib/api";
 import { useI18n } from "../../i18n";
 import type { MessageKey } from "../../i18n/messages";
 
 const REASONS: PostReportReason[] = ["INAPPROPRIATE_CONTENT", "SCAM_SUSPECTED", "HARASSMENT", "OTHER"];
 
-/** Your own video: delete it. Someone else's: report it. */
+/** Download the video (with the Oaziland watermark), and — your own video: delete it; someone else's: report it. */
 export default function ReelMore({ post, loggedIn, onClose, onDeleted }: {
   post: ReelPost;
   loggedIn: boolean;
@@ -16,6 +16,21 @@ export default function ReelMore({ post, loggedIn, onClose, onDeleted }: {
   const { t } = useI18n();
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+
+  async function download() {
+    if (preparing) return;
+    setPreparing(true);
+    try {
+      // The signed link answers with a file attachment, so the phone's browser saves it.
+      const { url } = await prepareVideoDownload(post.id);
+      await Linking.openURL(url);
+      onClose();
+    } catch {
+      setPreparing(false);
+      Alert.alert(t("videos.downloadFailed"));
+    }
+  }
 
   function confirmDelete() {
     Alert.alert(t("videos.delete"), t("videos.deleteConfirm"), [
@@ -58,6 +73,15 @@ export default function ReelMore({ post, loggedIn, onClose, onDeleted }: {
             <TouchableOpacity onPress={onClose} accessibilityLabel={t("videos.close")}><Text style={styles.close}>✕</Text></TouchableOpacity>
           </View>
 
+          {loggedIn && !choosing && (
+            <>
+              <TouchableOpacity style={styles.download} onPress={download} disabled={preparing} accessibilityRole="button">
+                <Text style={styles.downloadText}>{preparing ? t("videos.downloadPreparing") : `⬇  ${t("videos.download")}`}</Text>
+              </TouchableOpacity>
+              <Text style={styles.hint}>{t("videos.downloadHint")}</Text>
+            </>
+          )}
+
           {post.is_mine ? (
             <TouchableOpacity style={styles.danger} onPress={confirmDelete} disabled={busy}>
               <Text style={styles.dangerText}>{t("videos.delete")}</Text>
@@ -90,7 +114,10 @@ const styles = StyleSheet.create({
   close: { fontSize: 18, color: "#6B7280" },
   option: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#F1F5F9" },
   optionText: { color: "#0F172A", fontSize: 15, fontWeight: "600" },
-  danger: { backgroundColor: "#FFF1F2", borderRadius: 12, paddingVertical: 14, alignItems: "center" },
+  danger: { backgroundColor: "#FFF1F2", borderRadius: 12, paddingVertical: 14, alignItems: "center", marginTop: 10 },
+  download: { backgroundColor: "#1B2A4A", borderRadius: 12, paddingVertical: 14, alignItems: "center" },
+  downloadText: { color: "#fff", fontWeight: "700", fontSize: 15 },
+  hint: { color: "#6B7280", fontSize: 11, textAlign: "center", marginTop: 6 },
   dangerText: { color: "#BE123C", fontWeight: "700", fontSize: 15 },
   note: { color: "#6B7280", paddingVertical: 12 },
 });

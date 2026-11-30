@@ -10,7 +10,26 @@ import Panel from "@/components/ui/Panel";
 import StatCard from "@/components/ui/StatCard";
 import ShareAndQrModal from "@/components/ShareAndQrModal";
 import VenueOwnerBookingsPanel from "@/components/VenueOwnerBookingsPanel";
+import AgentAccessNotice from "@/components/AgentAccessNotice";
+import VenueSpacesEditor from "@/components/VenueSpacesEditor";
+import ListingStateControl from "@/components/ListingStateControl";
 import { IconShare, IconQrCode, IconArrowUpRight, IconFileText, IconCreditCard, IconSparkles } from "@/components/Icons";
+
+/** "Main Hall, Garden · Bastos" — venues have no name of their own, so the picker names them by their spaces and
+ * area, numbering any that would still read the same. */
+function venueOptionLabels(venues: Venue[]): string[] {
+  const labels = venues.map((v) => {
+    const names = v.spaces.slice(0, 2).map((s) => s.space_name).join(", ");
+    const more = v.spaces.length > 2 ? ` +${v.spaces.length - 2}` : "";
+    return names ? `${names}${more} · ${v.quarter_name}` : v.quarter_name;
+  });
+  const seen: Record<string, number> = {};
+  return labels.map((label) => {
+    if (labels.filter((l) => l === label).length < 2) return label;
+    seen[label] = (seen[label] ?? 0) + 1;
+    return `${label} (#${seen[label]})`;
+  });
+}
 
 /**
  * The real Venue Owner financial dashboard — revenue/bookings trends,
@@ -37,9 +56,8 @@ export default function VenueDashboardPage() {
       return;
     }
     Promise.all([getMyProfile(token), listMyVenues(token)])
-      .then(([profile, venuesData]) => {
+      .then(([profile, owned]) => {
         setUserId(profile.id);
-        const owned = venuesData.results.filter((v) => v.owner === profile.id);
         setMyVenues(owned);
         if (owned.length > 0) setSelectedVenueId(owned[0].id);
         setStatus("ready");
@@ -96,6 +114,8 @@ export default function VenueDashboardPage() {
     );
   }
 
+  const selectedVenue = myVenues.find((v) => v.id === selectedVenueId) ?? myVenues[0];
+  const venueLabels = venueOptionLabels(myVenues);
   const shareUrl = typeof window !== "undefined" && userId ? `${window.location.origin}/user/${userId}` : "";
 
   return (
@@ -111,7 +131,7 @@ export default function VenueDashboardPage() {
               href={`/user/${userId}`}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-colors shadow-2xs"
             >
-              <span>Public Index</span>
+              <span>{t("publicIndex")}</span>
               <IconArrowUpRight size={14} />
             </Link>
             <button
@@ -135,14 +155,38 @@ export default function VenueDashboardPage() {
             onChange={(e) => setSelectedVenueId(e.target.value)}
             className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-400/15"
           >
-            {myVenues.map((v) => (
-              <option key={v.id} value={v.id}>{v.quarter_name}</option>
+            {myVenues.map((v, i) => (
+              <option key={v.id} value={v.id}>{venueLabels[i]}</option>
             ))}
           </select>
         </div>
       )}
 
-      <VenueOwnerBookingsPanel />
+      <div className="mb-4 space-y-3">
+        <AgentAccessNotice
+          place={selectedVenue} endpoint="venues" placeId={selectedVenue.id}
+          onChange={(updated) => setMyVenues((prev) => prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v)))}
+        />
+        {selectedVenue.my_access !== "agent" && (
+        <ListingStateControl
+          endpoint="venues" placeId={selectedVenue.id} state={selectedVenue.listing_state}
+          onChange={(listing_state) => setMyVenues((prev) => prev.map((v) => (v.id === selectedVenue.id ? { ...v, listing_state } : v)))}
+        />
+        )}
+      </div>
+      <VenueSpacesEditor
+        key={selectedVenue.id}
+        venue={selectedVenue}
+        onChange={(updated) => setMyVenues((prev) => prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v)))}
+      />
+      {/* The public page only exists once Oaziland has approved the venue. */}
+      {selectedVenue.verified && (
+        <Link href={`/events/${selectedVenue.id}`} className="mb-6 mt-2 inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800">
+          {t("viewGuestPage")} <IconArrowUpRight size={12} />
+        </Link>
+      )}
+
+      <VenueOwnerBookingsPanel venueId={selectedVenue.id} />
 
       {dashboardLoading || !dashboard ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -213,8 +257,8 @@ export default function VenueDashboardPage() {
           isOpen={showShareModal}
           onClose={() => setShowShareModal(false)}
           url={shareUrl}
-          title="My Event Venues Portfolio"
-          subtitle="Share your event centers, halls, and venue spaces with event planners and celebrants."
+          title={t("shareTitle")}
+          subtitle={t("shareSubtitle")}
         />
       )}
     </DashboardLayout>

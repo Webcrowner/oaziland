@@ -1,6 +1,6 @@
 import type { ReelPost } from "../api";
 import {
-  compactCount, parseTags, patchPost, reactionTotal, toggledLove, videoDraftError, videoPostPayload, videoSource,
+  barHeights, compactCount, parseTags, patchPost, reactionTotal, toggledLove, videoDraftError, videoPostPayload, videoSource,
 } from "../videos";
 
 const post = (extra: Partial<ReelPost> = {}) =>
@@ -13,6 +13,14 @@ describe("compactCount", () => {
     expect(compactCount(1000)).toBe("1K");
     expect(compactCount(1250)).toBe("1.2K");
     expect(compactCount(3_400_000)).toBe("3.4M");
+  });
+});
+
+describe("barHeights", () => {
+  it("scales to the busiest day, keeps small days visible and empty days flat", () => {
+    expect(barHeights([0, 1, 50, 100])).toEqual([0, 8, 50, 100]);
+    expect(barHeights([0, 0])).toEqual([0, 0]);
+    expect(barHeights([])).toEqual([]);
   });
 });
 

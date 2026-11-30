@@ -4,14 +4,15 @@ import { useTranslations, useLocale } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import {
   getMyTechnicianDashboard, submitTechnicianLocationPing, getMyTechnicianAvailability, setMyTechnicianAvailability,
-  listFacilityContracts, logFacilityVisit, listProjectCases, completeProjectMilestone, getMyProfile,
-  type TechnicianDashboardData, type TechnicianAvailabilitySlotItem, type FacilityContractItem, type ProjectCaseItem,
+  listFacilityContracts, logFacilityVisit, listProjectCases, completeProjectMilestone, getMyProfile, getMyTechnicianProfile,
+  type TechnicianProfileItem, type TechnicianDashboardData, type TechnicianAvailabilitySlotItem, type FacilityContractItem, type ProjectCaseItem,
 } from "@/lib/api";
 import DashboardLayout from "@/components/DashboardLayout";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import Panel from "@/components/ui/Panel";
 import StatCard from "@/components/ui/StatCard";
+import TechnicianProfilePanel from "@/components/TechnicianProfilePanel";
 import WalletPayoutCard from "@/components/WalletPayoutCard";
 import ShareAndQrModal from "@/components/ShareAndQrModal";
 import {
@@ -40,6 +41,7 @@ export default function TechnicianDashboardPage() {
   const [visitNotes, setVisitNotes] = useState<Record<string, string>>({});
   const [userId, setUserId] = useState<string>("");
   const [showShareModal, setShowShareModal] = useState(false);
+  const [technicianProfile, setTechnicianProfile] = useState<TechnicianProfileItem | null>(null);
 
   const load = useCallback(() => {
     const token = localStorage.getItem("access_token");
@@ -53,9 +55,11 @@ export default function TechnicianDashboardPage() {
       listFacilityContracts(token),
       listProjectCases(token),
       getMyProfile(token),
+      getMyTechnicianProfile(token),
     ])
-      .then(([result, slots, facilityData, projectData, profile]) => {
+      .then(([result, slots, facilityData, projectData, profile, technician]) => {
         setData(result);
+        setTechnicianProfile(technician);
         setUserId(profile.id);
         setAvailableDays(new Set(slots.map((s) => s.day_of_week)));
         setFacilityContracts(facilityData.results);
@@ -203,6 +207,8 @@ export default function TechnicianDashboardPage() {
       }
     >
       <div className="space-y-6">
+        {/* Unregistered or unverified users see this first, since it gates every job. */}
+        {!technicianProfile?.is_verified && <TechnicianProfilePanel profile={technicianProfile} onChange={setTechnicianProfile} />}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <StatCard icon={IconWrench} tone="amber" label={t("activeJobs")} value={data.active_job_count} hint={t("inProgressHint")} />
           <StatCard icon={IconCheckCircle} tone="emerald" label={t("completedJobs")} value={data.completed_job_count} hint={t("completedHint")} />
@@ -376,6 +382,8 @@ export default function TechnicianDashboardPage() {
             </div>
           </Panel>
         )}
+
+        {technicianProfile?.is_verified && <TechnicianProfilePanel profile={technicianProfile} onChange={setTechnicianProfile} />}
 
         {/* Real Mobile Money Payout & Withdrawal Module */}
         <WalletPayoutCard

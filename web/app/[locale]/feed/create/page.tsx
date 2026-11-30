@@ -33,6 +33,7 @@ function CreatePostForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const linkedListingId = searchParams.get("listing_id") || undefined;
+  const [asStory, setAsStory] = useState(searchParams.get("story") === "1");
 
   const [caption, setCaption] = useState("");
   const [tagsInput, setTagsInput] = useState("");
@@ -50,9 +51,9 @@ function CreatePostForm() {
   // The author's own posts are not in the main feed, so land on "My posts" to show the new post.
   useEffect(() => {
     if (status !== "posted") return;
-    const timer = setTimeout(() => router.push("/feed?tab=mine"), 1200);
+    const timer = setTimeout(() => router.push(asStory ? "/feed" : "/feed?tab=mine"), 1200);
     return () => clearTimeout(timer);
-  }, [status, router]);
+  }, [status, router, asStory]);
 
   function handleMediaUploaded(result: MediaUploadResult) {
     setMedia((prev) => (prev.length >= MAX_MEDIA ? prev : [...prev, result]));
@@ -72,6 +73,7 @@ function CreatePostForm() {
     try {
       await createPost({
         caption: caption.trim(),
+        post_type: asStory ? "STORY" : undefined,
         tags,
         linked_listing_id: linkedListingId,
         media_urls: media.map((m) => m.url),
@@ -124,6 +126,11 @@ function CreatePostForm() {
           onChange={(e) => setTagsInput(e.target.value)}
           className="rounded-2xl border border-slate-200 px-4 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-amber-400 focus:ring-4 focus:ring-amber-400/15"
         />
+
+        <label className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-sm">
+          <input type="checkbox" checked={asStory} onChange={(e) => setAsStory(e.target.checked)} className="mt-0.5 h-4 w-4" />
+          <span><span className="font-bold text-slate-900">{t("asStory")}</span><span className="block text-xs text-slate-500">{t("storyHint")}</span></span>
+        </label>
 
         {media.length < MAX_MEDIA && <MediaUploader folder="posts" onUploaded={handleMediaUploaded} label={t("addPhotoOrVideo")} />}
         {media.length > 0 && (

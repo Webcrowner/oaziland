@@ -9,6 +9,7 @@ this. New hotels start unverified (matching the field's own default),
 same real moderation posture as a property listing going through
 PENDING_REVIEW before it's publicly visible.
 """
+from django.db.models import Q
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -17,14 +18,16 @@ from .models import Hotel, RoomType, Reservation
 from .serializers import HotelSerializer, HotelCreateSerializer, ReservationSerializer
 from .services import create_reservation, get_hotel_financial_dashboard
 from oaziland.permissions import IsKycVerified, IsAdminRole
-from .room_type_views import MineListMixin, RoomTypeActionsMixin, room_type_error
+from .room_type_views import MineListMixin, RoomTypeActionsMixin, can_manage_place, room_type_error
+from property.agent_listing import AgentListingError, RemoveAgentActionMixin, notify_landlord, resolve_landlord
+from property.listing_state import ListingStateActionsMixin
 
 HOTEL_PREFETCH = ("room_types__photos", "room_types__rooms", "asset_photos")
 
 
 _room_type_error = room_type_error
 
-class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
+class HotelViewSet(MineListMixin, RoomTypeActionsMixin, RemoveAgentActionMixin, ListingStateActionsMixin, viewsets.ModelViewSet):
     """list is public and verified-only (matching how property listing
     search already works) PLUS the requester's own not-yet-verified
     hotels, PLUS — for an admin — every hotel regardless of verified
@@ -35,10 +38,14 @@ class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
     this session — scoping them the same way as list would silently
     turn a deliberate 403 into an uninformative 404."""
     serializer_class = HotelSerializer
+    agent_kind = "hotel"
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    # Owners change a hotel through its own owner-checked actions (set-name, set-location, room types...); a plain
+    # DELETE would let any signed-in user delete someone else's hotel.
+    http_method_names = ["get", "post", "head", "options"]
 
     def mine_queryset(self, user):
-        return Hotel.objects.filter(owner=user).select_related("owner__agent_profile", "quarter").prefetch_related(*HOTEL_PREFETCH).order_by("-created_at")
+        return Hotel.objects.filter(Q(owner=user) | Q(listed_by=user)).select_related("owner__agent_profile", "listed_by", "quarter").prefetch_related(*HOTEL_PREFETCH).order_by("-created_at")
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -54,7 +61,7 @@ class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
             from django.db.models import Q
             base = Q(verified=True, deleted_at__isnull=True)
             if user.is_authenticated:
-                base |= Q(owner=user)
+                base |= Q(owner=user) | Q(listed_by=user)
             return Hotel.objects.filter(base).select_related("owner__agent_profile").prefetch_related(*HOTEL_PREFETCH).order_by("-created_at")
         from trust_safety.report_targets import visible_places
         return visible_places(Hotel.objects.select_related("owner__agent_profile").prefetch_related(*HOTEL_PREFETCH), self.request.user)
@@ -68,10 +75,19 @@ class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
         input_serializer.is_valid(raise_exception=True)
         data = input_serializer.validated_data
 
+        owner, listed_by = request.user, None
+        if data.get("landlord", "").strip():
+            try:
+                owner = resolve_landlord(request.user, data["landlord"], "hotel")
+            except AgentListingError as exc:
+                return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            listed_by = request.user
+
         try:
             with transaction.atomic():
                 hotel = Hotel.objects.create(
-                    owner=request.user,
+                    owner=owner,
+                    listed_by=listed_by,
                     quarter_id=data["quarter"],
                     type="HOTEL",
                     name=data.get("name", "").strip(),
@@ -86,11 +102,13 @@ class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
                     save_room_type(hotel, fields)
         except RoomTypeError as exc:
             return _room_type_error(exc)
-        return Response(HotelSerializer(hotel, context={"for_owner": True}).data, status=status.HTTP_201_CREATED)
+        if listed_by is not None:
+            notify_landlord(hotel, listed_by, "hotel")
+        return Response(HotelSerializer(hotel, context={"for_owner": True, "request": request}).data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
         hotel = self.get_object()
-        if hotel.owner_id != request.user.id and not hasattr(request.user, "admin_profile"):
+        if not can_manage_place(hotel, request.user):
             return Response({"detail": "Only the hotel's own owner can update it."}, status=status.HTTP_403_FORBIDDEN)
         return super().update(request, *args, **kwargs)
 
@@ -103,7 +121,7 @@ class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="set-name")
     def set_name(self, request, pk=None):
         hotel = self.get_object()
-        if hotel.owner_id != request.user.id and not hasattr(request.user, "admin_profile"):
+        if not can_manage_place(hotel, request.user):
             return Response({"detail": "Only the hotel's own owner can name it."}, status=status.HTTP_403_FORBIDDEN)
         name = (request.data.get("name") or "").strip()
         if not name:
@@ -115,7 +133,7 @@ class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="set-location")
     def set_location(self, request, pk=None):
         hotel = self.get_object()
-        if hotel.owner_id != request.user.id and not hasattr(request.user, "admin_profile"):
+        if not can_manage_place(hotel, request.user):
             return Response({"detail": "Only the hotel's owner can set its location."}, status=status.HTTP_403_FORBIDDEN)
         lat = request.data.get("latitude")
         lng = request.data.get("longitude")
@@ -131,7 +149,7 @@ class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
         from property.models import PropertyAssetPhoto
 
         hotel = self.get_object()
-        if hotel.owner_id != request.user.id:
+        if not can_manage_place(hotel, request.user):
             return Response({"detail": "Only the hotel's own owner can add photos to it."}, status=status.HTTP_403_FORBIDDEN)
         url = request.data.get("url")
         if not url:
@@ -146,7 +164,7 @@ class HotelViewSet(MineListMixin, RoomTypeActionsMixin, viewsets.ModelViewSet):
         from property.models import PropertyAssetPhoto
 
         hotel = self.get_object()
-        if hotel.owner_id != request.user.id:
+        if not can_manage_place(hotel, request.user):
             return Response({"detail": "Only the hotel's own owner can remove its photos."}, status=status.HTTP_403_FORBIDDEN)
         photo_id = request.data.get("photo_id")
         deleted_count, _ = PropertyAssetPhoto.objects.filter(property_asset=hotel, id=photo_id).delete()

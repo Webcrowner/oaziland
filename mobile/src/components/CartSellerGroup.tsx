@@ -12,6 +12,7 @@ import {
 import { compareAtDisplay } from "../lib/compareAt";
 import { useI18n } from "../i18n";
 import { PercentBadge, SaleCountdown } from "./SalePrice";
+import PhoneInput from "./PhoneInput";
 
 interface Props {
   group: CartGroup;
@@ -163,7 +164,7 @@ export default function CartSellerGroup({ group, busyKey, onSetQuantity, onRemov
           </View>
         )}
 
-        <TextInput style={styles.input} placeholder={t("mkt.cart.phone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+        <PhoneInput style={styles.input} accessibilityLabel={t("mkt.cart.phone")} value={phone} onChangeText={setPhone} />
         <Text style={styles.note}>{t("mkt.cart.onePayment", { seller: group.seller_name })}</Text>
         {blocker && !paying ? <Text style={styles.muted}>{blocker}</Text> : null}
         {payError ? <Text style={styles.error}>{payError}</Text> : null}

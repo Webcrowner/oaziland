@@ -3,18 +3,19 @@ import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import PostCard from "@/components/PostCard";
+import StoriesBar from "@/components/StoriesBar";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
 import { IconMessageCircle, IconSearch, IconUsers } from "@/components/Icons";
 import {
-  listFeedPosts, listFollowingFeed, listMyPosts, listTopicFeed, searchPosts,
+  listFeedPosts, listFollowingFeed, listMyPosts, listSavedPosts, listTopicFeed, searchPosts,
   type SocialPost, type SocialPostPage,
 } from "@/lib/api";
 
-type Tab = "forYou" | "following" | "mine";
+type Tab = "forYou" | "following" | "saved" | "mine";
 type Phase = "loading" | "ready" | "error";
 
-const TABS: Tab[] = ["forYou", "following", "mine"];
+const TABS: Tab[] = ["forYou", "following", "saved", "mine"];
 const EMPTY_PAGE: SocialPostPage = { count: 0, next: null, results: [] };
 
 /**
@@ -57,7 +58,8 @@ function FeedContent() {
     if (searchTerm) return searchPosts(searchTerm, token, pageNumber);
     if (tab === "forYou") return listFeedPosts(token, pageNumber);
     if (!token) return Promise.resolve(EMPTY_PAGE);
-    return tab === "following" ? listFollowingFeed(token, pageNumber) : listMyPosts(token, pageNumber);
+    if (tab === "following") return listFollowingFeed(token, pageNumber);
+    return tab === "saved" ? listSavedPosts(token, pageNumber) : listMyPosts(token, pageNumber);
   }, [tab, tag, searchTerm]);
 
   useEffect(() => {
@@ -126,7 +128,7 @@ function FeedContent() {
 
   const filtered = Boolean(tag || searchTerm);
   const needsLogin = !filtered && tab !== "forYou" && !loggedIn;
-  const emptyMessage = filtered ? t("noResults") : tab === "mine" ? t("noPostsMine") : tab === "following" ? t("noPostsFollowing") : t("noPostsYet");
+  const emptyMessage = filtered ? t("noResults") : tab === "mine" ? t("noPostsMine") : tab === "saved" ? t("noPostsSaved") : tab === "following" ? t("noPostsFollowing") : t("noPostsYet");
 
   return (
     <main className="max-w-2xl mx-auto px-4 py-8">
@@ -143,6 +145,8 @@ function FeedContent() {
           className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm text-slate-900 shadow-sm outline-none transition-shadow placeholder:text-slate-400 focus:border-amber-400 focus:ring-4 focus:ring-amber-400/15"
         />
       </form>
+
+      {!filtered && tab === "forYou" && <StoriesBar />}
 
       <div role="tablist" className="mb-6 flex gap-1.5 rounded-2xl bg-slate-100 p-1.5">
         {TABS.map((key) => (
@@ -165,7 +169,7 @@ function FeedContent() {
       {needsLogin ? (
         <EmptyState
           icon={<IconUsers size={28} />}
-          title={tab === "mine" ? t("signInForMine") : t("signInForFollowing")}
+          title={tab === "mine" ? t("signInForMine") : tab === "saved" ? t("signInForSaved") : t("signInForFollowing")}
           action={<Button href="/login">{t("signIn")}</Button>}
         />
       ) : phase === "loading" ? (
@@ -197,6 +201,8 @@ function FeedContent() {
             <PostCard
               key={post.id} post={post} onTagClick={handleTagClick}
               onDeleted={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
+              onUnsaved={tab === "saved" && !filtered ? (id) => setPosts((prev) => prev.filter((p) => p.id !== id)) : undefined}
+              onFollowChanged={(authorId, following) => setPosts((prev) => prev.map((p) => (p.author === authorId ? { ...p, is_following_author: following } : p)))}
             />
           ))}
           {loadMoreFailed && <p role="alert" className="text-sm text-red-600">{t("loadFailed")}</p>}

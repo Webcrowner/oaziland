@@ -56,6 +56,25 @@ def _listing(owner, listing_type=ListingType.RENT):
 
 
 @pytest.mark.django_db
+def test_creator_profile_is_public_and_totals_only_visible_videos():
+    author = _user("creator_one", "+237699700091")
+    fan = _user("creator_fan", "+237699700092")
+    _post_video(author)
+    _post_video(author, caption="Second")
+    _auth_client(author).post("/api/posts/", {"caption": "photo", "media_urls": [PHOTO]}, format="json")
+    Follow.objects.create(follower=fan, followee=author)
+
+    anon = APIClient().get(f"/api/posts/creator/{author.id}/")
+    assert anon.status_code == 200
+    assert anon.data["video_count"] == 2 and anon.data["follower_count"] == 1
+    assert anon.data["is_following"] is False and anon.data["is_me"] is False
+
+    assert _auth_client(fan).get(f"/api/posts/creator/{author.id}/").data["is_following"] is True
+    assert _auth_client(author).get(f"/api/posts/creator/{author.id}/").data["is_me"] is True
+    assert APIClient().get(f"/api/posts/creator/{uuid.uuid4()}/").status_code == 404
+
+
+@pytest.mark.django_db
 def test_reels_only_lists_posts_with_a_video_and_is_public():
     author = _user("reel_author", "+237699700001")
     video = _post_video(author)
@@ -266,6 +285,19 @@ def test_poster_role_follows_the_account_type():
 
 
 @pytest.mark.django_db
+def test_comments_carry_the_commenters_avatar():
+    author = _user("avatar_author", "+237699700093")
+    commenter = _user("avatar_commenter", "+237699700094")
+    commenter.profile_image_url = "https://cdn.example.com/me.jpg"
+    commenter.save(update_fields=["profile_image_url"])
+    post_id = _post_video(author)["id"]
+    assert _auth_client(commenter).post("/api/comments/", {"post": post_id, "text": "Hi"}, format="json").status_code == 201
+
+    [comment] = APIClient().get(f"/api/posts/{post_id}/comments/").data
+    assert comment["author_avatar"] == "https://cdn.example.com/me.jpg"
+
+
+@pytest.mark.django_db
 def test_comments_are_moderated():
     from trust_safety.models import ContentReport
 
@@ -285,3 +317,181 @@ def test_comments_are_moderated():
     report = ContentReport.objects.get(target_kind="comment", target_object_id=str(flagged.data["id"]))
     assert report.reported_by.is_platform_account and report.status == "OPEN"
     assert ContentReport.objects.count() == 1
+
+@pytest.mark.django_db
+def test_only_the_author_sees_video_analytics_and_who_liked():
+    author = _user("ana_author", "+237699700041")
+    fan = _user("ana_fan", "+237699700042")
+    other = _user("ana_other", "+237699700043")
+    post_id = _post_video(author)["id"]
+    _auth_client(fan).post(f"/api/posts/{post_id}/react/", {"emoji": "LOVE"}, format="json")
+    _auth_client(fan).post(f"/api/posts/{post_id}/share/", {"channel": "WHATSAPP"}, format="json")
+    _auth_client(fan).post(f"/api/posts/{post_id}/save/")
+    _auth_client(fan).post(f"/api/comments/", {"post": post_id, "text": "Nice"}, format="json")
+    _auth_client(other).post(f"/api/posts/{post_id}/view/")
+    Follow.objects.create(follower=author, followee=fan)
+
+    mine = _auth_client(author)
+    stats = mine.get(f"/api/posts/{post_id}/analytics/").data
+    assert (stats["views"], stats["likes"], stats["comments"], stats["shares"], stats["saves"]) == (1, 1, 1, 1, 1)
+    assert stats["shares_by_channel"] == {"WHATSAPP": 1} and stats["engagement_rate"] == 400.0
+    assert len(stats["likes_by_day"]) == 14 and stats["likes_by_day"][-1]["count"] == 1
+
+    [liker] = mine.get(f"/api/posts/{post_id}/likers/").data["results"]
+    assert liker["id"] == str(fan.id) and liker["emoji"] == "LOVE" and liker["is_following"] is True
+
+    for path in ("analytics", "likers"):
+        assert _auth_client(fan).get(f"/api/posts/{post_id}/{path}/").status_code == 403
+        assert APIClient().get(f"/api/posts/{post_id}/{path}/").status_code == 401
+
+
+@pytest.mark.django_db
+def test_creator_insights_and_audience_lists():
+    creator = _user("ins_creator", "+237699700051")
+    fan = _user("ins_fan", "+237699700052")
+    post_id = _post_video(creator)["id"]
+    _post_video(creator, caption="Second")
+    Follow.objects.create(follower=fan, followee=creator)
+    Follow.objects.create(follower=creator, followee=fan)
+    _auth_client(fan).post(f"/api/posts/{post_id}/react/", {"emoji": "LOVE"}, format="json")
+
+    client = _auth_client(creator)
+    insights = client.get("/api/posts/insights/").data
+    assert insights["video_count"] == 2 and insights["likes"] == 1
+    assert insights["follower_count"] == 1 and insights["new_followers_30d"] == 1
+    assert insights["followers_by_day"][-1]["count"] == 1
+    assert insights["top_videos"][0]["video_url"] == VIDEO
+
+    [follower] = client.get("/api/posts/audience/").data["results"]
+    assert follower["id"] == str(fan.id) and follower["is_following"] is True and follower["follows_me"] is True
+    [followed] = client.get("/api/posts/audience/?type=following").data["results"]
+    assert followed["id"] == str(fan.id)
+    assert APIClient().get("/api/posts/audience/").status_code == 401
+    assert APIClient().get("/api/posts/insights/").status_code == 401
+
+@pytest.mark.django_db
+def test_analytics_charts_follow_the_viewers_timezone():
+    import datetime
+    from zoneinfo import ZoneInfo
+    from django.utils import timezone
+    from social.models import Reaction
+
+    author = _user("tz_author", "+237699700061")
+    fan = _user("tz_fan", "+237699700062")
+    post_id = _post_video(author)["id"]
+    _auth_client(fan).post(f"/api/posts/{post_id}/react/", {"emoji": "LOVE"}, format="json")
+
+    # 23:30 on the evening before "today" in UTC is already "today" in Auckland (UTC+12/13) but not in UTC.
+    utc_today = timezone.now().date()
+    late = datetime.datetime.combine(utc_today - datetime.timedelta(days=1), datetime.time(23, 30), tzinfo=datetime.timezone.utc)
+    Reaction.objects.filter(post_id=post_id).update(created_at=late)
+
+    client = _auth_client(author)
+    utc_days = {d["date"]: d["count"] for d in client.get(f"/api/posts/{post_id}/analytics/?tz=UTC").data["likes_by_day"]}
+    nz_days = {d["date"]: d["count"] for d in client.get(f"/api/posts/{post_id}/analytics/?tz=Pacific/Auckland").data["likes_by_day"]}
+    nz_late = late.astimezone(ZoneInfo("Pacific/Auckland")).date().isoformat()
+    assert utc_days[(utc_today - datetime.timedelta(days=1)).isoformat()] == 1
+    assert nz_days[nz_late] == 1 and nz_late != (utc_today - datetime.timedelta(days=1)).isoformat()
+
+    junk = client.get(f"/api/posts/{post_id}/analytics/?tz=Not/AZone")
+    assert junk.status_code == 200 and len(junk.data["likes_by_day"]) == 14
+
+def _make_clip(path, ffmpeg):
+    import subprocess
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=2",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-shortest", str(path),
+    ], check=True)
+
+
+def _grey_frame(ffmpeg, video, out):
+    import subprocess
+    from PIL import Image
+    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(video), "-frames:v", "1", str(out)], check=True)
+    return Image.open(out).convert("L")
+
+
+def _mean(image, box):
+    from PIL import ImageStat
+    return ImageStat.Stat(image.crop(box)).mean[0]
+
+
+@pytest.fixture
+def ffmpeg_exe():
+    from social.video_download import DownloadUnavailable, ffmpeg_binary
+    try:
+        return ffmpeg_binary()
+    except DownloadUnavailable:
+        pytest.skip("ffmpeg is not available here")
+
+
+@pytest.mark.django_db
+def test_downloaded_video_carries_the_watermark_and_the_creators_info(settings, tmp_path, ffmpeg_exe):
+    import subprocess
+    settings.MEDIA_ROOT = tmp_path / "media"
+    settings.VIDEO_DOWNLOAD_DIR = str(tmp_path / "downloads")
+    _make_clip(tmp_path / "media" / "clips" / "tour.mp4", ffmpeg_exe)
+
+    author = _user("dl_author", "+237699700071")
+    viewer = _user("dl_viewer", "+237699700072")
+    post_id = _post_video(author)["id"]
+
+    assert APIClient().post(f"/api/posts/{post_id}/download/").status_code == 401
+
+    client = _auth_client(viewer)
+    link = client.post(f"/api/posts/{post_id}/download/")
+    assert link.status_code == 200
+    assert link.data["filename"] == f"oaziland-dl_author-{post_id[:8]}.mp4"
+
+    # The link works without a login (it is what the browser or phone opens), and downloads as a file.
+    response = APIClient().get(link.data["url"].replace(settings.BACKEND_BASE_URL, ""))
+    assert response.status_code == 200
+    assert response["Content-Type"] == "video/mp4" and "attachment" in response["Content-Disposition"]
+    out = tmp_path / "downloaded.mp4"
+    out.write_bytes(b"".join(response.streaming_content))
+
+    original = _grey_frame(ffmpeg_exe, tmp_path / "media" / "clips" / "tour.mp4", tmp_path / "a.png")
+    marked = _grey_frame(ffmpeg_exe, out, tmp_path / "b.png")
+    assert marked.size == original.size == (320, 240)
+    caption_box = (0, 150, 170, 220)
+    assert _mean(original, caption_box) - _mean(marked, caption_box) > 8  # the dark caption box is burned in
+    clear_corner = (0, 0, 100, 60)
+    assert abs(_mean(original, clear_corner) - _mean(marked, clear_corner)) < 8  # the rest of the picture is untouched
+
+    report = subprocess.run([ffmpeg_exe, "-hide_banner", "-i", str(out)], capture_output=True, text=True).stderr
+    assert "Downloaded from Oaziland. Creator: @dl_author" in report and f"/videos/{post_id}" in report
+
+    # A second download reuses the cached copy instead of encoding again.
+    client.post(f"/api/posts/{post_id}/download/")
+    assert len(list((tmp_path / "downloads").glob("*.mp4"))) == 1
+
+
+@pytest.mark.django_db
+def test_download_links_are_per_video_and_need_a_video(settings, tmp_path, ffmpeg_exe):
+    settings.MEDIA_ROOT = tmp_path / "media"
+    settings.VIDEO_DOWNLOAD_DIR = str(tmp_path / "downloads")
+    _make_clip(tmp_path / "media" / "clips" / "tour.mp4", ffmpeg_exe)
+    author = _user("dl2_author", "+237699700073")
+    viewer = _user("dl2_viewer", "+237699700074")
+    first, second = _post_video(author)["id"], _post_video(author, caption="Other")["id"]
+    client = _auth_client(viewer)
+
+    url = client.post(f"/api/posts/{first}/download/").data["url"].replace(settings.BACKEND_BASE_URL, "")
+    token = url.split("token=")[1]
+    assert APIClient().get(f"/api/posts/{first}/download-file/").status_code == 403
+    assert APIClient().get(f"/api/posts/{first}/download-file/?token=garbage").status_code == 403
+    assert APIClient().get(f"/api/posts/{second}/download-file/?token={token}").status_code == 403
+
+    photo = _auth_client(author).post("/api/posts/", {"caption": "photo", "media_urls": [PHOTO]}, format="json").data["id"]
+    assert client.post(f"/api/posts/{photo}/download/").status_code == 400
+
+
+@pytest.mark.django_db
+def test_download_is_refused_cleanly_when_the_file_is_missing(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path / "media"
+    settings.VIDEO_DOWNLOAD_DIR = str(tmp_path / "downloads")
+    author = _user("dl3_author", "+237699700075")
+    post_id = _post_video(author)["id"]
+    assert _auth_client(author).post(f"/api/posts/{post_id}/download/").status_code == 503

@@ -12,6 +12,7 @@ const label = "flex flex-col gap-1 text-[11px] font-bold uppercase tracking-wide
 const EMPTY_FORM = {
   name: "", unit_type: "SELF_CONTAIN", occupancy_model: "PER_UNIT", beds_per_room: "1", price_xaf: "",
   price_period: "MONTH" as HostelPricePeriod, size_sqm: "", private_bathroom: false, furnished: false, description: "",
+  room_count: "1", room_prefix: "",
 };
 type Form = typeof EMPTY_FORM;
 
@@ -37,6 +38,7 @@ export default function HostelRoomTypesEditor({ board, busy, act }: { board: Hos
       beds_per_room: String(roomType.beds_per_room), price_xaf: String(Math.round(Number(roomType.price_xaf))),
       price_period: roomType.price_period, size_sqm: roomType.size_sqm ? String(Number(roomType.size_sqm)) : "",
       private_bathroom: roomType.private_bathroom, furnished: roomType.furnished, description: roomType.description,
+      room_count: String(roomType.room_count), room_prefix: "",
     });
   }
 
@@ -139,6 +141,7 @@ export default function HostelRoomTypesEditor({ board, busy, act }: { board: Hos
             "room-types",
             {
               ...form, beds_per_room: Number(form.beds_per_room), size_sqm: form.size_sqm || null,
+              room_count: form.room_count === "" ? null : Number(form.room_count),
               ...(editingId ? { room_type: editingId } : {}),
             },
             editingId ? t("updated") : t("created"),
@@ -195,6 +198,17 @@ export default function HostelRoomTypesEditor({ board, busy, act }: { board: Hos
             <input type="checkbox" checked={form.furnished} onChange={(e) => setForm({ ...form, furnished: e.target.checked })} />
             {t("furnished")}
           </label>
+        </div>
+        <div className="flex flex-wrap items-end gap-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+          <label className={label}>
+            {t("roomCountLabel")}
+            <input type="number" min={0} max={200} value={form.room_count} onChange={(e) => setForm({ ...form, room_count: e.target.value })} className={`${field} w-24`} />
+          </label>
+          <label className={label}>
+            {t("roomPrefixLabel")}
+            <input value={form.room_prefix} maxLength={20} onChange={(e) => setForm({ ...form, room_prefix: e.target.value })} placeholder={t("roomPrefixPlaceholder")} className={`${field} w-28`} />
+          </label>
+          <p className="min-w-[14rem] grow text-xs leading-relaxed text-slate-600">{editingId ? t("roomCountHintEdit") : t("roomCountHint")}</p>
         </div>
         <label className={label}>
           {t("descriptionLabel")}

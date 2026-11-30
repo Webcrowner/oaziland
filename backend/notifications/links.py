@@ -5,13 +5,14 @@ A target is {"kind": ..., "id": ..., plus extras} or None when there is nothing 
 to one of their own pages. Targets are resolved for a whole page of notifications at once (a fixed number of queries).
 
 Kinds: marketplace_order (role buying|selling), marketplace_offer (role), marketplace_listing (category),
-listing (a property listing), ride.
+listing (a property listing), ride, post (a published post), user (a profile).
 """
 import uuid
 
 MARKETPLACE_LISTING_TYPES = {"SAVED_SEARCH_MATCH", "PRICE_DROP", "LISTING_EXPIRING", "SHOP_NEW_LISTING", "FLASH_SALE", "LOW_STOCK"}
 PROPERTY_LISTING_TYPES = {"SAVED_SEARCH_MATCH", "LISTING_EXPIRING_7D", "LISTING_EXPIRING_1D", "LISTING_EXPIRED", "PRICE_DROP"}
-JOB_TYPES = {"JOB_APPLICATION", "JOB_APPLICATION_UPDATE"}
+JOB_TYPES = {"JOB_APPLICATION", "JOB_APPLICATION_UPDATE", "JOB_ALERT"}
+POST_TYPES = {"POST_COMMENT", "POST_REACTION", "POST_REPLY"}
 RIDE_PREFIX = "RIDE_"
 
 
@@ -25,6 +26,8 @@ def _uuid(value):
 def resolve_targets(notifications, user) -> dict:
     """{notification id: target} for the notifications that lead somewhere."""
     from careers.models import JobPosting
+    from identity.models import User
+    from social.models import Post
     from marketplace.models import MarketplaceListingBase, MarketplaceOffer, MarketplaceOrder
     from marketplace.offers import category_of
     from property.models import Listing
@@ -53,6 +56,8 @@ def resolve_targets(notifications, user) -> dict:
     property_ids = refs(PROPERTY_LISTING_TYPES) - set(market)
     properties = set(Listing.objects.filter(pk__in=property_ids).values_list("pk", flat=True))
     jobs = set(JobPosting.objects.filter(pk__in=refs(JOB_TYPES)).values_list("pk", flat=True))
+    posts = set(Post.objects.filter(pk__in=refs(POST_TYPES), status="PUBLISHED").values_list("pk", flat=True))
+    followers = set(User.objects.filter(pk__in=refs({"NEW_FOLLOWER"})).values_list("pk", flat=True))
 
     targets = {}
     for notification, ref in rows:
@@ -70,6 +75,10 @@ def resolve_targets(notifications, user) -> dict:
             target = {"kind": "listing", "id": str(ref)}
         elif kind in JOB_TYPES and ref in jobs:
             target = {"kind": "job", "id": str(ref)}
+        elif kind in POST_TYPES and ref in posts:
+            target = {"kind": "post", "id": str(ref)}
+        elif kind == "NEW_FOLLOWER" and ref in followers:
+            target = {"kind": "user", "id": str(ref)}
         elif kind.startswith(RIDE_PREFIX):
             target = {"kind": "ride", "id": str(ref)}
         if target:

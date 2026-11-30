@@ -12,6 +12,7 @@ import { patchPost, toggledLove } from "../lib/videos";
 import ReelSlide from "../components/videos/ReelSlide";
 import ReelComments from "../components/videos/ReelComments";
 import ReelMore from "../components/videos/ReelMore";
+import ReelInsights from "../components/videos/ReelInsights";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../i18n/messages";
 
@@ -44,6 +45,7 @@ export default function VideosScreen({ navigation }: Props) {
   const [height, setHeight] = useState(0);
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
+  const [insights, setInsights] = useState<{ id: string; tab: "overview" | "likes" } | null>(null);
 
   const listRef = useRef<FlatList<ReelPost>>(null);
   // Only the newest request may write results, so switching tabs quickly can't show a stale list.
@@ -182,7 +184,8 @@ export default function VideosScreen({ navigation }: Props) {
 
   const commentsPost = posts.find((p) => p.id === commentsFor) ?? null;
   const morePost = posts.find((p) => p.id === moreFor) ?? null;
-  const modalOpen = Boolean(commentsPost || morePost);
+  const insightsPost = insights ? posts.find((p) => p.id === insights.id) ?? null : null;
+  const modalOpen = Boolean(commentsPost || morePost || insightsPost);
 
   const message =
     needsLogin ? (scope === "saved" ? t("videos.signInSaved") : t("videos.signInFollowing"))
@@ -203,6 +206,9 @@ export default function VideosScreen({ navigation }: Props) {
         </View>
         <View style={styles.actions}>
           <TouchableOpacity onPress={() => setSearchOpen((open) => !open)} accessibilityLabel={t("videos.search")}><Text style={styles.actionGlyph}>🔍</Text></TouchableOpacity>
+          {loggedIn && (
+            <TouchableOpacity onPress={() => navigation.navigate("VideoStudio")} accessibilityLabel={t("videos.studio")}><Text style={styles.actionGlyph}>📊</Text></TouchableOpacity>
+          )}
           <TouchableOpacity onPress={() => navigation.navigate("CreateVideo", {})} accessibilityLabel={t("videos.post")}><Text style={styles.actionGlyph}>＋</Text></TouchableOpacity>
         </View>
       </View>
@@ -266,6 +272,7 @@ export default function VideosScreen({ navigation }: Props) {
                 onOpenComments={(p) => setCommentsFor(p.id)}
                 onShare={handleShare}
                 onOpenMore={(p) => setMoreFor(p.id)}
+                onOpenInsights={(p, tab) => setInsights({ id: p.id, tab })}
                 onTagPress={pickTag}
                 onOpenListing={(listingId) => navigation.navigate("ListingDetail", { listingId })}
               />
@@ -278,6 +285,12 @@ export default function VideosScreen({ navigation }: Props) {
         <ReelComments
           post={commentsPost} loggedIn={loggedIn} onClose={() => setCommentsFor(null)}
           onCountChange={(id, count) => update(id, { comment_count: count })}
+        />
+      )}
+      {insightsPost && insights && (
+        <ReelInsights
+          post={insightsPost} initialTab={insights.tab} onClose={() => setInsights(null)}
+          onOpenProfile={(userId) => { setInsights(null); navigation.navigate("UserProfile", { userId }); }}
         />
       )}
       {morePost && (

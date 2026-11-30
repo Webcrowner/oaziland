@@ -2,6 +2,9 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
+import VenueSpaceDraftsFields, { newVenueSpaceDraft, venueSpaceDraftsPayload, type VenueSpaceDraft } from "@/components/VenueSpaceDraftsFields";
+import PostedNotice from "@/components/PostedNotice";
+import AgentLandlordField from "@/components/AgentLandlordField";
 import { searchVenues, createVenue, addVenuePhoto, createEventBooking, listQuarters, type Venue, type VenueSpaceSummary, type Quarter, type MediaUploadResult } from "@/lib/api";
 import QuarterOptions from "@/components/QuarterOptions";
 import MissingAreaRequest from "@/components/MissingAreaRequest";
@@ -85,13 +88,13 @@ export default function EventsPage() {
 
   // Form states
   const [quarterId, setQuarterId] = useState("");
-  const [spaceName, setSpaceName] = useState("");
-  const [capacityTheatre, setCapacityTheatre] = useState("");
-  const [capacityBanquet, setCapacityBanquet] = useState("");
-  const [pricePerHour, setPricePerHour] = useState("");
+  const [landlord, setLandlord] = useState("");
+  const [spaceDrafts, setSpaceDrafts] = useState<VenueSpaceDraft[]>([newVenueSpaceDraft()]);
+  const [posted, setPosted] = useState(false);
   const [gpsCoords, setGpsCoords] = useState<GpsValue>(EMPTY_GPS);
   const [media, setMedia] = useState<MediaUploadResult[]>([]);
   const [submitStatus, setSubmitStatus] = useState<"idle" | "submitting" | "error">("idle");
+  const [submitError, setSubmitError] = useState("");
 
   const [bookingVenue, setBookingVenue] = useState<Venue | null>(null);
 
@@ -147,33 +150,29 @@ export default function EventsPage() {
       return;
     }
     setSubmitStatus("submitting");
+    setSubmitError("");
     try {
       const venue = await createVenue(
         {
           quarter: quarterId,
+          landlord: landlord.trim() || undefined,
           latitude: gpsCoords.latitude ?? undefined,
           longitude: gpsCoords.longitude ?? undefined,
-          spaces: [
-            {
-              space_name: spaceName,
-              capacity_theatre: capacityTheatre ? Number(capacityTheatre) : undefined,
-              capacity_banquet: capacityBanquet ? Number(capacityBanquet) : undefined,
-              base_price_per_hour_xaf: pricePerHour,
-            },
-          ],
+          spaces: venueSpaceDraftsPayload(spaceDrafts),
         },
         token
       );
       for (const m of media) await addVenuePhoto(venue.id, m.url, m.media_type, token);
       setShowForm(false);
-      setSpaceName("");
-      setCapacityTheatre("");
-      setCapacityBanquet("");
-      setPricePerHour("");
+      setSpaceDrafts([newVenueSpaceDraft()]);
+      setLandlord("");
       setGpsCoords(EMPTY_GPS);
       setMedia([]);
+      setPosted(true);
       load();
-    } catch {
+    } catch (err) {
+      // The server explains what to fix (e.g. a bad price); a raw JSON dump is not useful to show.
+      setSubmitError(err instanceof Error && !err.message.startsWith("{") ? err.message : "");
       setSubmitStatus("error");
       return;
     }
@@ -187,7 +186,7 @@ export default function EventsPage() {
         subtitle={t("subtitle")}
         action={
           <Button
-            onClick={() => setShowForm(!showForm)}
+            onClick={() => { setShowForm(!showForm); setPosted(false); }}
             className="flex items-center gap-1.5 shadow-md shadow-amber-500/20"
           >
             <span>{showForm ? t("cancel") : `+ ${t("listYourVenue")}`}</span>
@@ -281,6 +280,17 @@ export default function EventsPage() {
         </div>
       </div>
 
+      {posted && !showForm && (
+        <PostedNotice
+          title={t("postedTitle")}
+          body={t("postedBody")}
+          ctaLabel={t("postedCta")}
+          href="/venue-dashboard"
+          onDismiss={() => setPosted(false)}
+          dismissLabel={t("dismiss")}
+        />
+      )}
+
       {/* ================= ELEVATED VENUE CREATION FORM ================= */}
       {showForm && (
         <div className="border border-slate-200/80 rounded-2xl p-6 sm:p-8 bg-white mb-10 shadow-xl shadow-slate-200/50 animate-rise-in">
@@ -297,6 +307,7 @@ export default function EventsPage() {
           </div>
 
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <AgentLandlordField id="venue-landlord" value={landlord} onChange={setLandlord} />
             <div className="md:col-span-2">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
                 Location Quarter <span className="text-red-500">*</span>
@@ -313,58 +324,11 @@ export default function EventsPage() {
               <MissingAreaRequest quarters={quarters} className="mt-1.5" />
             </div>
 
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Primary Space Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                required
-                placeholder={t("spaceNamePlaceholder")}
-                value={spaceName}
-                onChange={(e) => setSpaceName(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
+            <div className="md:col-span-2 border-t border-slate-100 pt-4">
+              <h4 className="text-sm font-bold text-slate-900">{t("spacesTitle")}</h4>
+              <p className="text-xs text-slate-500 mt-0.5">{t("spacesHint")}</p>
             </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Theatre Seating Capacity
-              </label>
-              <input
-                type="number"
-                placeholder={t("theatreCapacity", { count: 300 })}
-                value={capacityTheatre}
-                onChange={(e) => setCapacityTheatre(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Banquet / Round Table Capacity
-              </label>
-              <input
-                type="number"
-                placeholder={t("banquetCapacity", { count: 200 })}
-                value={capacityBanquet}
-                onChange={(e) => setCapacityBanquet(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Base Price per Hour (XAF) <span className="text-red-500">*</span>
-              </label>
-              <input
-                required
-                type="number"
-                placeholder={t("pricePerHourPlaceholder")}
-                value={pricePerHour}
-                onChange={(e) => setPricePerHour(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-            </div>
+            <VenueSpaceDraftsFields className="md:col-span-2" drafts={spaceDrafts} onChange={setSpaceDrafts} />
 
             <LocationCapture className="md:col-span-2" value={gpsCoords} onChange={setGpsCoords} />
 
@@ -386,7 +350,7 @@ export default function EventsPage() {
             </div>
 
             {submitStatus === "error" && (
-              <p className="text-red-600 text-xs md:col-span-2 font-medium">{t("submitFailed")}</p>
+              <p className="text-red-600 text-xs md:col-span-2 font-medium">{submitError || t("submitFailed")}</p>
             )}
 
             <div className="md:col-span-2 p-3.5 rounded-xl bg-pink-50/70 border border-pink-200/60 text-xs text-pink-900 leading-relaxed">

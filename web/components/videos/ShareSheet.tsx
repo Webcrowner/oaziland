@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import {
-  listConversations, recordReelShare, sendConversationMessage, type ConversationSummary, type ReelPost,
+  listConversations, prepareVideoDownload, recordReelShare, sendConversationMessage, type ConversationSummary, type ReelPost,
 } from "@/lib/api";
-import { IconCopy, IconMessageCircle, IconWhatsApp, IconX } from "@/components/Icons";
+import { IconCopy, IconDownload, IconMessageCircle, IconWhatsApp, IconX } from "@/components/Icons";
 
 export function videoShareUrl(locale: string, postId: string) {
   return `${window.location.origin}/${locale}/videos/${postId}`;
@@ -35,6 +35,7 @@ export default function ShareSheet({
   const [sentTo, setSentTo] = useState<Set<string>>(new Set());
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const [download, setDownload] = useState<"idle" | "preparing" | "failed">("idle");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -95,6 +96,25 @@ export default function ShareSheet({
     }
   }
 
+  async function downloadVideo() {
+    const token = localStorage.getItem("access_token");
+    if (!token || download === "preparing") return;
+    setDownload("preparing");
+    try {
+      const { url, filename } = await prepareVideoDownload(post.id, token);
+      // The link answers with "Content-Disposition: attachment", so the browser saves the file instead of opening it.
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setDownload("idle");
+    } catch {
+      setDownload("failed");
+    }
+  }
+
   const whatsappHref = () =>
     `https://wa.me/?text=${encodeURIComponent(t("shareMessage", { link: videoShareUrl(locale, post.id) }))}`;
 
@@ -122,6 +142,23 @@ export default function ShareSheet({
           >
             <IconWhatsApp size={18} /> {t("shareWhatsapp")}
           </a>
+        </div>
+
+        <div className="px-4 pb-4">
+          {loggedIn ? (
+            <button
+              type="button" onClick={downloadVideo} disabled={download === "preparing"}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-3 py-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-60"
+            >
+              <IconDownload size={18} /> {download === "preparing" ? t("downloadPreparing") : t("download")}
+            </button>
+          ) : (
+            <Link href="/login" className="block rounded-2xl bg-slate-100 px-3 py-3 text-center text-sm font-bold hover:bg-slate-200">
+              {t("signInToDownload")}
+            </Link>
+          )}
+          <p className="mt-1.5 text-center text-[11px] text-slate-500">{t("downloadHint")}</p>
+          {download === "failed" && <p role="alert" className="mt-1 text-center text-xs text-rose-600">{t("downloadFailed")}</p>}
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col border-t border-slate-100">

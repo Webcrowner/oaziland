@@ -6,10 +6,24 @@ this over HTTP, despite the feature being fully built.
 """
 from rest_framework import viewsets, permissions, status
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema
 from .models import Flyer
 from .serializers import FlyerSerializer, FlyerCreateSerializer
-from .services import generate_flyer
+from .services import generate_flyer, share_payload
+
+
+class ShareLinkView(APIView):
+    """GET /api/share-link/?path=/en/marketplace/shop/<id> — the absolute link and QR code (PNG data URI) for a page
+    on the website, so the mobile app can show and share any public page the same way the website does."""
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(responses={200: dict, 400: dict})
+    def get(self, request):
+        try:
+            return Response(share_payload(request.query_params.get("path", "")))
+        except ValueError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class FlyerViewSet(viewsets.ModelViewSet):

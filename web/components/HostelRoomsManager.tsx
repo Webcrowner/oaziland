@@ -140,6 +140,11 @@ export default function HostelRoomsManager({ token, adminMode = false }: { token
 
       {board && (
         <>
+          {board.hostel.verified === false && (
+            <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+              {t("awaitingReview")}
+            </p>
+          )}
           <HostelRoomTypesEditor key={board.hostel.id} board={board} busy={busy} act={act} />
           <HostelManagers board={board} busy={busy} act={act} />
 

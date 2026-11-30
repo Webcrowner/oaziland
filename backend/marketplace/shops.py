@@ -40,18 +40,24 @@ def vacationing_seller_ids():
     return [p.user_id for p in rows if p.vacation_active(today)]
 
 
+def live_listings(user):
+    """A seller's listings that shoppers can see right now (available, not removed, not expired)."""
+    from .engagement import expiry_cutoff
+    from .models import AvailabilityStatus, MarketplaceListingBase
+    return MarketplaceListingBase.objects.filter(
+        lister_user=user, availability_status=AvailabilityStatus.AVAILABLE, removed_by_moderation=False, renewed_at__gte=expiry_cutoff(),
+    )
+
+
 def storefront(user, viewer=None) -> dict:
     """Everything the public shop page needs besides the listings, which come from the normal browse endpoints
     filtered by lister_id."""
     from social.services import is_following, get_follow_counts
     from .engagement import seller_summary
-    from .models import AvailabilityStatus, MarketplaceListingBase, MarketplaceCoupon
-    from .engagement import expiry_cutoff
+    from .models import MarketplaceCoupon
     profile = profile_of(user)
     seller = seller_summary(user)
-    live = MarketplaceListingBase.objects.filter(
-        lister_user=user, availability_status=AvailabilityStatus.AVAILABLE, removed_by_moderation=False, renewed_at__gte=expiry_cutoff(),
-    )
+    live = live_listings(user)
     now = timezone.now()
     deals = sum(1 for l in live.filter(sale_price_xaf__isnull=False, sale_ends_at__gt=now) if l.on_sale(now))
     vacation = profile.vacation_active()

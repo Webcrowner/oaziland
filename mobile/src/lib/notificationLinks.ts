@@ -9,7 +9,9 @@ export type NotificationRoute =
   | { name: "MarketplaceListingDetail"; params: { category: BrowsableCategory; listingId: string } }
   | { name: "ListingDetail"; params: { listingId: string } }
   | { name: "Careers"; params: { jobId?: string } | undefined }
-  | { name: "OaziGo"; params: undefined };
+  | { name: "OaziGo"; params: undefined }
+  | { name: "Post"; params: { postId: string } }
+  | { name: "UserProfile"; params: { userId: string } };
 
 const CATEGORIES: readonly string[] = ["warehouses", "stores", "businesses", "cars", "goods"];
 
@@ -36,6 +38,10 @@ export function notificationRoute(target: NotificationTarget | null | undefined)
       return id ? { name: "Careers", params: { jobId: id } } : null;
     case "ride":
       return { name: "OaziGo", params: undefined };
+    case "user":
+      return id ? { name: "UserProfile", params: { userId: id } } : null;
+    case "post":
+      return id ? { name: "Post", params: { postId: id } } : null;
     default:
       return null;
   }

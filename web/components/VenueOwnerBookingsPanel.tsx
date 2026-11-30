@@ -19,7 +19,7 @@ function localNow() {
  * owner can cancel (the organiser is refunded in full) or, once the event is over, mark it complete to be paid at
  * once; otherwise the payment is released automatically 48 hours after the event unless the organiser reports a
  * problem. All the rules are enforced by the server. */
-export default function VenueOwnerBookingsPanel() {
+export default function VenueOwnerBookingsPanel({ venueId }: { venueId?: string }) {
   const t = useTranslations("VenueOwnerBookings");
   const locale = useLocale();
   const money = (value: string | number) => new Intl.NumberFormat(locale).format(Number(value));
@@ -59,9 +59,16 @@ export default function VenueOwnerBookingsPanel() {
   }
 
   if (!rows || rows.length === 0) return null;
+  const shown = venueId ? rows.filter((b) => b.venue_id === venueId) : rows;
+  const elsewhere = rows.length - shown.length;
+  if (shown.length === 0) {
+    return elsewhere > 0 ? (
+      <p className="mb-6 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">{t("otherVenues", { count: elsewhere })}</p>
+    ) : null;
+  }
   const now = localNow();
   const btn = "rounded-lg border px-3 py-1.5 text-xs font-bold disabled:opacity-50 cursor-pointer";
-  const sorted = [...rows].sort((a, b) => b.event_date.localeCompare(a.event_date));
+  const sorted = [...shown].sort((a, b) => b.event_date.localeCompare(a.event_date));
 
   return (
     <section className="mb-6 rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm" aria-labelledby="venue-owner-bookings">
@@ -114,6 +121,7 @@ export default function VenueOwnerBookingsPanel() {
           );
         })}
       </ul>
+      {elsewhere > 0 && <p className="mt-3 text-[11px] text-slate-500">{t("otherVenues", { count: elsewhere })}</p>}
     </section>
   );
 }

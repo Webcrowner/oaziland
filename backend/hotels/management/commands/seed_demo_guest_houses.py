@@ -126,7 +126,7 @@ def create_demo_guest_houses() -> int:
         if quarter is None:
             raise CommandError(f"Quarter {quarter_name} ({town}) is missing: run seed_cameroon_geography first.")
         house = GuestHouseLodge.objects.create(
-            owner=users[owner_key], quarter=quarter, type="HOUSE", name=name, is_coastal_leisure=coastal,
+            owner=users[owner_key], quarter=quarter, type="HOUSE", name=name, is_coastal_leisure=coastal, verified=True,
             finish_level=finish, amenities=amenities, description=f"{description}\n\n{DEMO_NOTE}",
         )
         shift = index % len(EXTERIOR)

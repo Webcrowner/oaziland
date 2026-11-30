@@ -174,8 +174,42 @@ def react_to_post(*, post, author, emoji):
     than erroring on a duplicate, since 'I liked it, now I love it' is
     a normal thing a real person does."""
     from .models import Reaction
-    reaction, _ = Reaction.objects.update_or_create(post=post, author=author, defaults={"emoji": emoji})
+    reaction, created = Reaction.objects.update_or_create(post=post, author=author, defaults={"emoji": emoji})
+    if created:
+        _notify_post_author(
+            post, actor=author, notification_type="POST_REACTION", title="New reaction on your post",
+            message=f"{author.full_name or author.username} reacted {emoji} to your post.",
+            dedupe=f"post-react:{post.pk}:{author.pk}",
+        )
     return reaction
+
+
+def _notify_user(recipient, *, actor, notification_type, title, message, related_reference):
+    if recipient.id == actor.id:
+        return
+    try:
+        from notifications.services import notify
+        notify(recipient=recipient, notification_type=notification_type, title=title, message=message, related_reference=related_reference)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Could not send a %s notification", notification_type)
+
+
+def _notify_post_author(post, *, actor, notification_type, title, message, dedupe=None):
+    """Tells a post's author about activity on it. Never for their own activity, once per hour for the same
+    reaction (so toggling it can't spam), and a failing notification never undoes the comment or reaction."""
+    if post.author_id == actor.id:
+        return
+    try:
+        if dedupe:
+            from django.core.cache import cache
+            if not cache.add(dedupe, 1, 60 * 60):
+                return
+        from notifications.services import notify
+        notify(recipient=post.author, notification_type=notification_type, title=title, message=message, related_reference=str(post.pk))
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Could not notify the author of post %s", post.pk)
 
 
 def remove_reaction(*, post, author):
@@ -183,14 +217,74 @@ def remove_reaction(*, post, author):
     Reaction.objects.filter(post=post, author=author).delete()
 
 
-def add_comment(*, post, author, text):
+class EmptyPostError(Exception):
+    pass
+
+
+def edit_post(*, post, editor, caption=None, tags=None):
+    """Lets an author fix their own post's text and hashtags. The new text goes through the same moderation
+    check as a new post (ContentBlockedError on a clear violation); photos, videos and the property link
+    can't change, since those were what the post was moderated and ranked on."""
+    from .models import Tag
+    from django.utils import timezone
+    from trust_safety.services import ContentBlockedError, ModerationAction, _worst_action, score_text
+    if post.author_id != editor.id:
+        raise PermissionError("Only the author can edit a post.")
+    new_caption = post.caption if caption is None else caption
+    new_tags = None
+    if tags is not None:
+        new_tags = []
+        for name in tags:
+            clean = name.strip().lstrip("#").strip()
+            if clean and clean.lower() not in {t.lower() for t in new_tags}:
+                new_tags.append(clean)
+    if not new_caption.strip() and not post.media.exists():
+        raise EmptyPostError("A post needs a caption or at least one photo or video.")
+    text = (new_caption or "").strip()
+    results = score_text(text, target_post=post) if text else []
+    tag_text = " ".join(new_tags if new_tags is not None else [t.name for t in post.tags.all()])
+    results += score_text(tag_text, target_post=post) if tag_text else []
+    if _worst_action(results) == ModerationAction.AUTO_REMOVE:
+        raise ContentBlockedError("This edit was automatically blocked by content moderation.")
+    post.caption = new_caption
+    post.edited_at = timezone.now()
+    post.save(update_fields=["caption", "edited_at"])
+    if new_tags is not None:
+        post.tags.set([Tag.objects.get_or_create(name=name)[0] for name in new_tags])
+    return post
+
+
+def add_comment(*, post, author, text, parent=None):
     """Saves a comment after the same automatic check posts get: clear violations are refused
     (ContentBlockedError); anything else the check flags stays up but is queued for a person
     as a report from the platform account, so an admin can remove it and strike the author."""
     from .models import Comment
     from trust_safety.services import moderate_comment
-    comment = Comment.objects.create(post=post, author=author, text=text)
+    if parent is not None and parent.parent_id:
+        parent = parent.parent
+    comment = Comment.objects.create(post=post, author=author, text=text, parent=parent)
     moderate_comment(comment)
+    name = author.full_name or author.username
+    _notify_post_author(
+        post, actor=author, notification_type="POST_COMMENT", title="New comment on your post",
+        message=f"{name}: {text[:140]}",
+    )
+    if parent is not None and parent.author_id not in (author.id, post.author_id):
+        _notify_user(
+            parent.author, actor=author, notification_type="POST_REPLY", title="New reply to your comment",
+            message=f"{name}: {text[:140]}", related_reference=str(post.pk),
+        )
+    return comment
+
+
+def edit_comment(*, comment, editor, text):
+    """Edits the editor's own comment after the same automatic check a new comment gets."""
+    from trust_safety.services import ContentBlockedError, ModerationAction, _worst_action, score_text
+    if comment.author_id != editor.id:
+        raise PermissionError("Only the comment's author can edit it.")
+    if _worst_action(score_text(text, target_comment=comment)) == ModerationAction.AUTO_REMOVE:
+        raise ContentBlockedError("This comment was blocked by content moderation and cannot be posted.")
+    comment.edit(text, editor)
     return comment
 
 
@@ -242,75 +336,59 @@ def get_recommended_feed(user, limit=20):
     platform's core content-priority rule, it only lifts a post above
     the OTHER generic, unboosted content it's actually competing with.
     """
+    from .models import Post, ContentStatus
+    from django.db.models import Q
     from django.utils import timezone
-    from .models import Post, Reaction, Favorite, ContentStatus
-    from monetization.models import BoostedContent, AdStatus
-
-    DISCOURAGED_TAG_NAMES = {"dance", "dancing"}
 
     now = timezone.now()
-    boosted_post_ids = set(
-        BoostedContent.objects.filter(
-            post__isnull=False, campaign__status=AdStatus.ACTIVE,
-            campaign__starts_at__lte=now, campaign__ends_at__gte=now,
-        ).values_list("post_id", flat=True)
-    )
-    from monetization.models import CreatorPremiumSubscription
-    premium_creator_ids = set(
-        CreatorPremiumSubscription.objects.filter(cancelled_at__isnull=True, renews_at__gte=now).values_list("subscriber_id", flat=True)
-    )
-
-    liked_post_ids = Reaction.objects.filter(author=user).values_list("post_id", flat=True)
-    favorited_post_ids = Favorite.objects.filter(user=user).exclude(post__isnull=True).values_list("post_id", flat=True)
-    interest_tag_ids = set(
-        Post.objects.filter(id__in=list(liked_post_ids) + list(favorited_post_ids))
-        .values_list("tags__id", flat=True)
-    )
-    interest_tag_ids.discard(None)
-
-    from django.db.models import Q
     candidates = (
         Post.objects.filter(status=ContentStatus.PUBLISHED)
         .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
         .exclude(author=user)
-        .prefetch_related("tags")
     )
+    return list(rank_posts_for_user(candidates, user)[:limit])
 
-    scored = []
-    for post in candidates:
-        # Case-insensitive: a real user might tag a post "Dance",
-        # "DANCING", or "dance" — the policy has to catch all of them,
-        # not just one exact casing.
-        is_discouraged = any(tag.name.lower() in DISCOURAGED_TAG_NAMES for tag in post.tags.all())
-        if is_discouraged:
-            # Below every other tier, including plain baseline generic
-            # posts — never boosted, never tied with anything else,
-            # regardless of tag overlap with the user's own interests.
-            scored.append((post, -1))
-            continue
 
-        is_real_estate = post.linked_listing_id is not None
-        is_boosted = post.id in boosted_post_ids
-        is_premium_author = post.author_id in premium_creator_ids
-        shares_interest_tag = post.tags.filter(id__in=interest_tag_ids).exists() if interest_tag_ids else False
-        # Real estate is a HARD priority tier (10000+) — always wins,
-        # boosted or not. A paid ad boost lifts a NON-real-estate post
-        # into its own tier (5000+). A premium creator subscription is
-        # a SMALLER, cheaper perk than a paid ad boost — it gets its
-        # own tier (2500+), above plain generic content but below a
-        # real paid ad boost, matching how much less it actually costs.
-        if is_real_estate:
-            score = 10000 + (1 if shares_interest_tag else 0)
-        elif is_boosted:
-            score = 5000 + (1 if shares_interest_tag else 0)
-        elif is_premium_author:
-            score = 2500 + (1 if shares_interest_tag else 0)
-        else:
-            score = 1 if shares_interest_tag else 0
-        scored.append((post, score))
+def rank_posts_for_user(posts, user):
+    """Orders posts by the tiers described on get_recommended_feed, entirely in the database so the
+    feed can be paged without end instead of being cut off after a fixed number of posts."""
+    from django.db.models import Case, Exists, IntegerField, OuterRef, Q, Value, When
+    from django.utils import timezone
+    from .models import Post, Reaction, Favorite
+    from monetization.models import BoostedContent, AdStatus, CreatorPremiumSubscription
 
-    scored.sort(key=lambda pair: (pair[1], pair[0].created_at), reverse=True)
-    return [post for post, score in scored[:limit]]
+    now = timezone.now()
+    liked_post_ids = Reaction.objects.filter(author=user).values("post_id")
+    favorited_post_ids = Favorite.objects.filter(user=user, post__isnull=False).values("post_id")
+    interest_tag_ids = set(
+        Post.objects.filter(Q(id__in=liked_post_ids) | Q(id__in=favorited_post_ids)).values_list("tags__id", flat=True)
+    )
+    interest_tag_ids.discard(None)
+
+    post_tags = Post.tags.through.objects.filter(post_id=OuterRef("pk"))
+    # Case-insensitive: "Dance", "DANCING" and "dance" are all the same tag to the policy.
+    discouraged = Exists(post_tags.filter(Q(tag__name__iexact="dance") | Q(tag__name__iexact="dancing")))
+    shares_interest = Exists(post_tags.filter(tag_id__in=interest_tag_ids)) if interest_tag_ids else Value(False)
+    boosted = Exists(BoostedContent.objects.filter(
+        post_id=OuterRef("pk"), campaign__status=AdStatus.ACTIVE,
+        campaign__starts_at__lte=now, campaign__ends_at__gte=now,
+    ))
+    premium_author = Exists(CreatorPremiumSubscription.objects.filter(
+        subscriber_id=OuterRef("author_id"), cancelled_at__isnull=True, renews_at__gte=now,
+    ))
+    tier = Case(
+        When(linked_listing_id__isnull=False, then=Value(10000)),
+        When(boosted, then=Value(5000)),
+        When(premium_author, then=Value(2500)),
+        default=Value(0), output_field=IntegerField(),
+    )
+    # Dance content sits below every other tier (-1), never boosted, whatever else it matches.
+    score = Case(
+        When(discouraged, then=Value(-1)),
+        default=tier + Case(When(shares_interest, then=Value(1)), default=Value(0), output_field=IntegerField()),
+        output_field=IntegerField(),
+    )
+    return posts.annotate(_feed_score=score).order_by("-_feed_score", "-created_at")
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +586,20 @@ def follow_user(*, follower, followee):
     if follower.id == followee.id:
         raise ValueError("A user cannot follow themselves.")
     from .models import Follow
-    relationship, _ = Follow.objects.get_or_create(follower=follower, followee=followee)
+    relationship, created = Follow.objects.get_or_create(follower=follower, followee=followee)
+    if created:
+        try:
+            from django.core.cache import cache
+            if cache.add(f"new-follower:{follower.pk}:{followee.pk}", 1, 60 * 60):
+                from notifications.services import notify
+                notify(
+                    recipient=followee, notification_type="NEW_FOLLOWER", title="New follower",
+                    message=f"{follower.full_name or follower.username} started following you.",
+                    related_reference=str(follower.pk),
+                )
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Could not notify %s of a new follower", followee.pk)
     return relationship
 
 

@@ -5,13 +5,15 @@ import Button from "@/components/ui/Button";
 import { IconShieldCheck, IconAlertCircle, IconCheckCircle } from "@/components/Icons";
 import { useOaziGo } from "@/components/oazigo/OaziGoProvider";
 import { cardCls } from "@/components/oazigo/styles";
+import EmergencyCallButtons from "@/components/oazigo/EmergencyCallButtons";
 
 const SOS_STEPS = ["safetySos1", "safetySos2", "safetySos3"] as const;
 const TIPS = ["safetyTip1", "safetyTip2", "safetyTip3", "safetyTip4", "safetyTip5"] as const;
 
 export default function OaziGoSafetyPage() {
   const t = useTranslations("OaziGoPage");
-  const { myRides } = useOaziGo();
+  const { myRides, driverProfile } = useOaziGo();
+  const isVerifiedDriver = Boolean(driverProfile?.is_verified);
   // SOS is only accepted on accepted or in-progress trips, so a merely requested ride doesn't count here.
   const tripUnderway = myRides.some((r) => r.status === "ACCEPTED" || r.status === "IN_PROGRESS");
 
@@ -56,6 +58,8 @@ export default function OaziGoSafetyPage() {
         <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-semibold text-amber-900">
           {t("safetySosEmergency")}
         </p>
+        <EmergencyCallButtons className="mt-3" />
+        {isVerifiedDriver && <p className="mt-3 text-sm text-slate-600">{t("driverSosSafetyNote")}</p>}
       </section>
 
       <section>

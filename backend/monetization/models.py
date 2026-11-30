@@ -14,6 +14,7 @@ class AdPlacement(models.TextChoices):
     SEARCH_TOP_PLACEMENT = "SEARCH_TOP_PLACEMENT", "Top of Search Results"
     QUARTER_FEATURED_LISTING = "QUARTER_FEATURED_LISTING", "Featured in Quarter"
     MARKETPLACE_TOP = "MARKETPLACE_TOP", "Marketplace TOP listing"
+    JOB_FEATURED = "JOB_FEATURED", "Featured job"
 
 
 class AdStatus(models.TextChoices):

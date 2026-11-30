@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
@@ -359,13 +360,12 @@ export default function BookingCheckoutModal({
                 <MomoBadges size={16} />
               </div>
               <div className="relative">
-                <input
+                <PhoneInput
                   required
-                  type="tel"
-                  placeholder="+237 6XXXXXXXX"
                   value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  onChange={setPhoneNumber}
+                  aria-label="Mobile Money number"
+                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 bg-white"
                 />
               </div>
               <p className="text-[10px] text-slate-400">

@@ -29,6 +29,7 @@ from .serializers import (
 )
 from .services import (
     issue_mfa_challenge, user_has_verified_mfa, approve_kyc, reject_kyc, login_mfa_method, mask_destination,
+    SELF_SERVICE_ROLES, grant_role,
 )
 from oaziland.permissions import IsAdminRole
 from trust_safety.audit import audit_note
@@ -109,6 +110,30 @@ class MyProfileView(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return self.request.user
+
+
+class AddRoleView(APIView):
+    """Lets a signed-in person take on another self-service role later (never
+    removes one). Same rules as picking a role at signup: roles that need
+    vetting (technician, driver) start unverified, and admin/agency stay
+    admin-only because only SELF_SERVICE_ROLES are accepted."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(request=dict, responses={200: UserProfileSerializer, 400: dict})
+    def post(self, request):
+        role = request.data.get("role")
+        if role not in SELF_SERVICE_ROLES:
+            return Response({"detail": f"Unknown role '{role}'.", "code": "unknown_role"}, status=status.HTTP_400_BAD_REQUEST)
+        institution_name = str(request.data.get("institution_name") or "").strip()
+        if role == "student" and not institution_name:
+            return Response({"detail": "Enter the school or university you attend.", "code": "school_required"}, status=status.HTTP_400_BAD_REQUEST)
+        license_number = str(request.data.get("license_number") or "").strip()
+        if role == "driver" and not license_number:
+            return Response({"detail": "Enter your driving licence number.", "code": "license_required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        grant_role(request.user, role, institution_name=institution_name or None, license_number=license_number or None)
+        request.user.refresh_from_db()
+        return Response(UserProfileSerializer(request.user).data)
 
 
 class DevRoleSwitchView(APIView):
@@ -412,4 +437,19 @@ class UserPublicIndexView(APIView):
         except User.DoesNotExist:
             return Response({"detail": "User not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(get_user_public_index(user))
+
+
+class UserListerCardView(APIView):
+    """The small public card shown beside a listing: who the lister is (name, photo, member since, verified roles)."""
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(responses={200: dict, 404: dict})
+    def get(self, request, user_id):
+        from .services import get_lister_card
+
+        try:
+            user = User.objects.get(id=user_id)
+        except User.DoesNotExist:
+            return Response({"detail": "User not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(get_lister_card(user))
 

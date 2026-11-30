@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Modal } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Modal } from "react-native";
+import PhoneInput from "./PhoneInput";
 import {
   getMarketplaceBoostOptions, boostMarketplaceListing,
   type BoostOption, type BoostPayWith, type BoostUnit, type BrowsableCategory,
@@ -113,7 +114,7 @@ export default function BoostListingModal({ target, onClose, onBoosted }: Props)
                 ))}
               </View>
               {payWith === "MOMO" && (
-                <TextInput style={styles.input} placeholder={t("mkt.cart.phone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+                <PhoneInput style={styles.input} accessibilityLabel={t("mkt.cart.phone")} value={phone} onChangeText={setPhone} />
               )}
               {error ? <Text style={styles.error}>{error}</Text> : null}
               <View style={styles.buttons}>

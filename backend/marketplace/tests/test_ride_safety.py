@@ -366,6 +366,8 @@ def test_sos_alerts_admins_and_only_works_for_the_people_on_an_active_ride():
     assert rider_client.post(url, {}, format="json").data["admins_alerted"] == 0
     assert driver_client.post(url, {}, format="json").data["admins_alerted"] == 1
     assert Notification.objects.filter(notification_type="RIDE_SOS").count() == 2
+    messages = list(Notification.objects.filter(notification_type="RIDE_SOS").order_by("created_at").values_list("message", flat=True))
+    assert messages[0].startswith("Rider ") and messages[1].startswith("Driver ")
 
 
 @pytest.mark.django_db
@@ -565,3 +567,63 @@ def test_admin_can_find_a_trip_and_see_everything_about_it():
     assert detail["cancellation_reason"] == "DRIVER_NOT_MOVING" and detail["payment"] is None
     assert [m["text"] for m in detail["messages"]] == ["I'm at the gate"]
     assert detail["issue_reports"][0]["category"] == "DRIVER_BEHAVIOUR"
+
+
+@pytest.mark.django_db
+def test_a_driver_can_raise_an_sos_while_not_on_a_trip():
+    from marketplace.models import DriverSos
+
+    driver, driver_client, vehicle_id = _verified_driver("rs_driver21", "+237699300213")
+    admin = User.objects.get(username="rs_driver21_admin")
+    admin_client = _auth_client(admin)
+    url = "/api/my-driver-profile/sos/"
+
+    assert APIClient().post(url, {}, format="json").status_code == 401
+    rider = _verify(User.objects.create(username="rs_rider21", phone="+237699300211"))
+    assert _auth_client(rider).post(url, {}, format="json").status_code == 403  # not a driver
+
+    driver_client.put("/api/my-emergency-contact/", {"name": "Paul Ngono", "phone": "+237677000111"}, format="json")
+    first = driver_client.post(url, {"latitude": "3.8480000", "longitude": "11.5020000", "note": "Two men are following my car"}, format="json")
+    assert first.status_code == 200 and first.data["ride_id"] is None and first.data["admins_alerted"] == 1
+    assert first.data["emergency_contact"]["status"] == "not_delivered"
+    alert = Notification.objects.get(notification_type="RIDE_SOS", recipient=admin)
+    assert alert.title == "SOS from an OaziGo driver"
+    assert "Two men are following my car" in alert.message and "3.848" in alert.message and "LT-r21" in alert.message
+    text = Notification.objects.get(notification_type="RIDE_SOS", external_phone_number="+237677000111")
+    assert "pressed SOS in the OaziGo driver app" in text.message and "+237699300213" in text.message
+
+    # Pressing again straight away does not alert twice.
+    assert driver_client.post(url, {}, format="json").data["admins_alerted"] == 0
+    assert DriverSos.objects.count() == 1
+
+    listed = admin_client.get("/api/admin/driver-sos/").data
+    assert listed["count"] == 1
+    entry = listed["results"][0]
+    assert entry["driver"]["id"] == str(driver.id) and entry["note"] == "Two men are following my car"
+    assert entry["vehicles"][0]["plate_number"] == "LT-r21" and entry["driver_contact"]["name"] == "Paul Ngono"
+
+    assert driver_client.get("/api/admin/driver-sos/").status_code == 403
+    assert driver_client.post(f"/api/admin/driver-sos/{entry['id']}/resolve/").status_code == 403
+    assert admin_client.post(f"/api/admin/driver-sos/{entry['id']}/resolve/").data["resolved_at"] is not None
+    assert admin_client.get("/api/admin/driver-sos/").data["count"] == 0
+    assert admin_client.get("/api/admin/driver-sos/?status=resolved").data["count"] == 1
+
+    # After it was handled, a new press opens a fresh alert.
+    assert driver_client.post(url, {"note": "Again"}, format="json").data["admins_alerted"] == 1
+    assert DriverSos.objects.count() == 2
+
+
+@pytest.mark.django_db
+def test_a_drivers_sos_during_a_trip_goes_out_on_the_ride():
+    from marketplace.models import DriverSos
+
+    rider = _verify(User.objects.create(username="rs_rider22", phone="+237699300221"))
+    driver, driver_client, vehicle_id = _verified_driver("rs_driver22", "+237699300223")
+    ride = _request_ride(rider)
+    driver_client.post(f"/api/rides/{ride['id']}/accept/", {"vehicle_id": vehicle_id})
+
+    response = driver_client.post("/api/my-driver-profile/sos/", {"note": "Rider is aggressive"}, format="json")
+    assert response.status_code == 200 and response.data["ride_id"] == ride["id"] and response.data["admins_alerted"] == 1
+    saved = RideBooking.objects.get(pk=ride["id"])
+    assert saved.sos_raised_by_id == driver.id and saved.sos_note == "Rider is aggressive"
+    assert DriverSos.objects.count() == 0

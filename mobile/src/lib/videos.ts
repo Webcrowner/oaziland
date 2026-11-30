@@ -54,6 +54,12 @@ export function videoPoster(post: ReelPost): string | null {
   return post.media.find((m) => m.media_type === "PHOTO")?.file_url ?? post.listing_preview?.cover_url ?? null;
 }
 
+/** Bar heights (0-100) for a per-day chart: the busiest day fills the chart, any non-empty day stays visible, empty days are 0. */
+export function barHeights(counts: number[]): number[] {
+  const max = Math.max(1, ...counts);
+  return counts.map((n) => (n <= 0 ? 0 : Math.max(8, Math.round((n / max) * 100))));
+}
+
 /** Replaces one post in a list, leaving the others untouched. */
 export function patchPost(posts: ReelPost[], id: string, changes: Partial<ReelPost>): ReelPost[] {
   return posts.map((p) => (p.id === id ? { ...p, ...changes } : p));

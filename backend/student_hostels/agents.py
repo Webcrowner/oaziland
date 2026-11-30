@@ -47,6 +47,7 @@ def list_hostel_for_landlord(*, agent, landlord_identifier: str, quarter, proper
         owner_profile, _ = OwnerProfile.objects.get_or_create(account_user=landlord, defaults={"owner_type": OwnerType.LANDLORD})
         hostel = create_student_hostel(
             owner_profile=owner_profile, quarter=quarter, property_type=property_type, latitude=latitude, longitude=longitude,
+            verified=False,
         )
         hostel.name = name
         hostel.listed_by = agent
@@ -67,11 +68,27 @@ def list_hostel_for_landlord(*, agent, landlord_identifier: str, quarter, proper
         recipient=landlord, notification_type="HOSTEL_LISTED_FOR_YOU", title="An agent listed your hostel",
         message=(
             f"{agent_name} listed {label} on Oaziland for you. You are the owner and every booking is paid to you. "
-            "The agent can manage its rooms; you can remove their access at any time from Hostel rooms."
+            "It goes live once Oaziland has reviewed it. The agent can manage its rooms; you can remove their access at any time from Hostel rooms. "
+            "To withdraw your earnings you will need to complete identity verification (KYC)."
         ),
         related_reference=str(hostel.pk),
     )
     return hostel
+
+
+def notify_review_result(hostel, *, approved: bool) -> None:
+    from notifications.services import notify
+
+    recipients = {hostel.owner}
+    if hostel.listed_by is not None:
+        recipients.add(hostel.listed_by)
+    label = hostel.name or f"your hostel in {hostel.quarter.name}"
+    for recipient in recipients:
+        if approved:
+            title, message = "Your hostel is live", f"Oaziland approved {label}. Students can now find and book it."
+        else:
+            title, message = "Hostel back in review", f"{label} was sent back to review and is hidden until Oaziland approves it again."
+        notify(recipient=recipient, notification_type="HOSTEL_REVIEWED", title=title, message=message, related_reference=str(hostel.pk))
 
 
 def active_contracts(hostel):

@@ -25,6 +25,8 @@ MAX_DESCRIPTION_LENGTH = 2000
 MAX_PHOTOS = 12
 MAX_BEDS_PER_ROOM = 20
 MAX_PRICE_XAF = Decimal("10000000")
+MAX_ROOMS_PER_TYPE = 200
+FIRST_ROOM_NUMBER = 101
 
 
 class RoomTypeError(Exception):
@@ -83,10 +85,69 @@ def _flag(value) -> bool:
     return value is True or str(value).lower() in ("true", "1", "yes", "on")
 
 
+def _room_count_from(data: dict):
+    """The number of rooms the owner wants under the type, or None when they did not say."""
+    if data.get("room_count") in (None, ""):
+        return None
+    try:
+        count = int(data.get("room_count"))
+    except (TypeError, ValueError):
+        count = -1
+    if not 0 <= count <= MAX_ROOMS_PER_TYPE:
+        raise RoomTypeError(f"A room type has between 0 and {MAX_ROOMS_PER_TYPE} rooms.")
+    return count
+
+
+def _room_prefix_from(data: dict) -> str:
+    prefix = " ".join(str(data.get("room_prefix") or "").split())
+    if len(prefix) > 20:
+        raise RoomTypeError("Keep the room code prefix to 20 characters, e.g. \"A-\".")
+    return prefix
+
+
+def set_room_count(hostel, room_type, count: int, prefix: str = ""):
+    """Adds numbered rooms (101, 102... or A-101, A-102... with a prefix) under the room type, or removes spare
+    ones, until it has `count` rooms. Each new room takes the type's kind, letting and beds, so the owner fills
+    those in once. Rooms a student has been housed in are kept for the record, and the count can't drop below
+    the places already booked or occupied."""
+    from .management import create_unit
+    from .models import HostelUnit
+
+    current = list(room_type.units.all())
+    if count > len(current):
+        taken = {code.lower() for code in HostelUnit.objects.filter(building_id=hostel.building_ptr_id).values_list("room_code", flat=True)}
+        beds = room_type.beds_per_room if room_type.occupancy_model == OccupancyModel.PER_BED else 1
+        number = FIRST_ROOM_NUMBER
+        for _ in range(count - len(current)):
+            while f"{prefix}{number}".lower() in taken:
+                number += 1
+            code = f"{prefix}{number}"
+            unit = create_unit(
+                hostel, room_code=code, unit_type=room_type.unit_type,
+                occupancy_model=room_type.occupancy_model, bed_capacity=beds,
+            )
+            unit.room_type = room_type
+            unit.save(update_fields=["room_type"])
+            taken.add(code.lower())
+    elif count < len(current):
+        to_remove = len(current) - count
+        removable = sorted((u for u in current if not u.allocations.exists()), key=lambda u: u.room_code, reverse=True)
+        if len(removable) < to_remove:
+            raise RoomTypeError("Some of these rooms have housed students, so they are kept. Hide the room type or move the students instead.")
+        counts = availability(room_type)
+        places_removed = sum(_places_in(u) for u in removable[:to_remove])
+        if counts["total"] - places_removed < counts["total"] - counts["available"]:
+            raise RoomTypeError("Students have already booked or hold more places than that. Remove fewer rooms.")
+        HostelUnit.objects.filter(pk__in=[u.pk for u in removable[:to_remove]]).delete()
+
+
 def save_room_type(hostel, data: dict, room_type=None):
     """Creates a room type, or updates it. The rooms already under it follow its kind, letting and bed count
-    as long as nobody has ever been housed in them."""
+    as long as nobody has ever been housed in them. "room_count" (optional) sets how many rooms it has, creating
+    or removing numbered rooms, so the owner describes and prices the type once instead of adding each room."""
     fields = _clean_fields(data)
+    room_count = _room_count_from(data)
+    prefix = _room_prefix_from(data)
     if HostelRoomType.objects.filter(hostel=hostel, name__iexact=fields["name"]).exclude(pk=getattr(room_type, "pk", None)).exists():
         raise RoomTypeError("This hostel already has a room type with that name.")
     with transaction.atomic():
@@ -102,6 +163,8 @@ def save_room_type(hostel, data: dict, room_type=None):
             if layout_changed:
                 for unit in room_type.units.all():
                     _match_unit_to_type(unit, room_type)
+        if room_count is not None:
+            set_room_count(hostel, room_type, room_count, prefix)
     return room_type
 
 
@@ -217,6 +280,8 @@ def reserve_room_type(*, requester, room_type_id, periods):
         ).first()
         if room_type is None:
             raise RoomTypeError("That room was not found or is no longer offered.")
+        if not room_type.hostel.verified or room_type.hostel.deleted_at is not None:
+            raise RoomTypeError("That room was not found or is no longer offered.")
         if room_type.hostel.owner_id == requester.id:
             raise RoomTypeError("You can't book a room in your own hostel.")
         most = MAX_PERIODS_PER_BOOKING[room_type.price_period]
@@ -265,6 +330,7 @@ def owner_room_types(hostel) -> list[dict]:
             "description": room_type.description, "is_active": room_type.is_active,
             "photos": [{"id": photo.pk, "url": photo.url} for photo in room_type.photos.all()],
             "rooms": sorted(unit.room_code for unit in room_type.units.all()),
+            "room_count": len(room_type.units.all()),
             "total_places": counts["total"], "available_places": counts["available"],
         })
     return rows

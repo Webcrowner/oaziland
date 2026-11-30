@@ -16,6 +16,7 @@ import SimilarListings from "@/components/SimilarListings";
 import RateAndReport from "@/components/RateAndReport";
 import ReportContentButton from "@/components/ReportContentButton";
 import Badge from "@/components/ui/Badge";
+import { NavGpsIcon } from "@/components/navIcons";
 import type { Metadata } from "next";
 
 const LISTER_ROLE_LABEL_KEYS: Record<string, string> = {
@@ -29,6 +30,22 @@ function listerRoleLabelKey(role: string, listingType: string): string {
     return listingType === "SALE" ? "listerOwnerSaleFull" : "listerOwnerFull";
   }
   return LISTER_ROLE_LABEL_KEYS[role] || "listerOwnerFull";
+}
+
+/** Small uppercase heading shared by every section of the details column. */
+const sectionTitle = "mb-3 text-xs font-extrabold uppercase tracking-widest text-slate-500";
+
+/** One headline figure (bedrooms, size...) as a tile: icon, big number, small label. */
+function StatTile({ icon, value, label }: { icon: string; value: string | number; label: string }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+      <span className="text-2xl" aria-hidden="true">{icon}</span>
+      <span className="flex flex-col leading-tight">
+        <strong className="text-lg font-extrabold text-[var(--navy)]">{value}</strong>
+        <span className="text-xs text-slate-500">{label}</span>
+      </span>
+    </div>
+  );
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string; locale: string }> }): Promise<Metadata> {
@@ -104,34 +121,39 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
               {finish && <Badge variant="gold">{finish}</Badge>}
             </div>
 
-            <h1 className="text-3xl font-bold text-[var(--navy)] mb-2">{price} XAF</h1>
-            <p className="text-gray-600 mb-1">📍 {listing.property_asset.quarter_name}</p>
-            {postedDate && <p className="text-sm text-gray-400 mb-4">{t("postedOnFull", { date: postedDate })}</p>}
+            <h1 className="mb-3 text-4xl font-extrabold tracking-tight text-[var(--navy)]">
+              {price} <span className="text-lg font-bold text-slate-400">XAF</span>
+            </h1>
+            <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="flex items-center gap-1.5 text-lg font-semibold text-slate-800"><NavGpsIcon size={22} />{listing.property_asset.quarter_name}</p>
+              {postedDate && (
+                <>
+                  <span className="hidden text-slate-300 sm:inline" aria-hidden="true">•</span>
+                  <p className="text-sm text-slate-500">{t("postedOnFull", { date: postedDate })}</p>
+                </>
+              )}
+            </div>
 
             {/* The real icon stat row — the same pattern applied to
                 PropertyCard, shown here at a larger, detail-page scale. */}
-            <div className="flex items-center gap-5 text-base text-gray-700 border-y border-gray-200 py-4 mb-6">
-              {listing.property_asset.bedrooms !== null && (
-                <span className="flex items-center gap-2">🛏 <strong>{listing.property_asset.bedrooms}</strong> {t("bedrooms")}</span>
-              )}
-              {listing.property_asset.bathrooms !== null && (
-                <span className="flex items-center gap-2">🛁 <strong>{listing.property_asset.bathrooms}</strong> {t("bathrooms")}</span>
-              )}
+            <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {listing.property_asset.bedrooms !== null && <StatTile icon="🛏" value={listing.property_asset.bedrooms} label={t("bedrooms")} />}
+              {listing.property_asset.bathrooms !== null && <StatTile icon="🛁" value={listing.property_asset.bathrooms} label={t("bathrooms")} />}
               {listing.property_asset.living_rooms !== null && listing.property_asset.living_rooms > 0 && (
-                <span className="flex items-center gap-2">🛋 <strong>{listing.property_asset.living_rooms}</strong> {t("livingRooms")}</span>
+                <StatTile icon="🛋" value={listing.property_asset.living_rooms} label={t("livingRooms")} />
               )}
               {listing.property_asset.size_sqm && (
-                <span className="flex items-center gap-2">📐 <strong>{listing.property_asset.size_sqm}</strong> m²</span>
+                <StatTile icon="📐" value={Number(listing.property_asset.size_sqm).toLocaleString(locale)} label="m²" />
               )}
             </div>
 
             {listing.property_asset.description && (
-              <p className="text-gray-700 mb-6 border-l-4 border-[var(--gold)] pl-4">{listing.property_asset.description}</p>
+              <p className="mb-8 rounded-r-xl border-l-4 border-[var(--gold)] bg-amber-50/60 p-4 text-base leading-relaxed text-slate-700">{listing.property_asset.description}</p>
             )}
 
             {listing.property_asset.house_style && (
               <div className="mb-6">
-                <h2 className="text-sm font-semibold text-gray-700 mb-2">{t("propertyDetails")}</h2>
+                <h2 className={sectionTitle}>{t("propertyDetails")}</h2>
                 <div className="flex flex-wrap gap-2">
                   <Badge variant="neutral"><span className="capitalize">{listing.property_asset.house_style.replace(/_/g, " ").toLowerCase()}</span></Badge>
                   {listing.property_asset.has_garage && <Badge variant="neutral">{t("garage")}</Badge>}
@@ -144,7 +166,7 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
                 never actually rendered on this page before now. */}
             {listing.property_asset.amenities.length > 0 && (
               <div className="mb-6">
-                <h2 className="text-sm font-semibold text-gray-700 mb-2">{t("amenities")}</h2>
+                <h2 className={sectionTitle}>{t("amenities")}</h2>
                 <div className="flex flex-wrap gap-2">
                   {listing.property_asset.amenities.map((a) => <Badge key={a} variant="green">{t(`amenity_${a}`)}</Badge>)}
                 </div>
@@ -153,7 +175,7 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
 
             {listing.property_asset.house_rules.length > 0 && (
               <div className="mb-6">
-                <h2 className="text-sm font-semibold text-gray-700 mb-2">{t("houseRules")}</h2>
+                <h2 className={sectionTitle}>{t("houseRules")}</h2>
                 <div className="flex flex-wrap gap-2">
                   {listing.property_asset.house_rules.map((r) => <Badge key={r} variant="neutral">{t(`rule_${r}`)}</Badge>)}
                 </div>
@@ -162,7 +184,7 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
 
             {listing.property_asset.nearby_facility_names.length > 0 && (
               <div className="mb-6">
-                <h2 className="text-sm font-semibold text-gray-700 mb-2">{t("nearbyFacilities")}</h2>
+                <h2 className={sectionTitle}>{t("nearbyFacilities")}</h2>
                 <div className="flex flex-wrap gap-2">
                   {listing.property_asset.nearby_facility_names.map((f) => <Badge key={f} variant="neutral">{f}</Badge>)}
                 </div>
@@ -174,7 +196,7 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
                 until this session; shown here for the first time. */}
             {conditions.length > 0 && (
               <div className="mb-6">
-                <h2 className="text-sm font-semibold text-gray-700 mb-2">{t("conditions")}</h2>
+                <h2 className={sectionTitle}>{t("conditions")}</h2>
                 {conditions.map((c) => (
                   <div key={c.id} className="text-sm text-gray-700 bg-gray-50 rounded-lg p-3 mb-2">
                     {typeof c.structured_conditions.min_lease_months === "number" && (
@@ -189,7 +211,7 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
 
             {listing.property_asset.latitude && listing.property_asset.longitude && (
               <div className="mb-6">
-                <h2 className="text-sm font-semibold text-gray-700 mb-2">{t("locationOnMap")}</h2>
+                <h2 className={sectionTitle}>{t("locationOnMap")}</h2>
                 <PropertyMap
                   latitude={Number(listing.property_asset.latitude)}
                   longitude={Number(listing.property_asset.longitude)}
@@ -213,27 +235,27 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
               action is never more than a glance away. */}
           <div className="lg:sticky lg:top-4 lg:self-start">
             <ListingOwnerActions listingId={listing.id} listerId={listing.lister_id} expiresAt={listing.expires_at} />
-            <div className={`rounded-lg p-4 mb-4 ${listing.lister_role === "OWNER" ? "bg-green-50" : "bg-[var(--gold)]/10"}`}>
-              <span className={`text-xs font-semibold uppercase px-2 py-1 rounded ${listing.lister_role === "OWNER" ? "bg-green-100 text-green-800" : "bg-[var(--gold)]/30 text-[#8A6D14]"}`}>
+            <div className={`mb-4 rounded-2xl p-5 ${listing.lister_role === "OWNER" ? "bg-green-50" : "bg-[var(--gold)]/10"}`}>
+              <span className={`inline-block rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide ${listing.lister_role === "OWNER" ? "bg-green-100 text-green-800" : "bg-[var(--gold)]/30 text-[#8A6D14]"}`}>
                 {t(listerRoleLabelKey(listing.lister_role, listing.listing_type))}
               </span>
-              <p className="font-semibold text-[var(--navy)] mt-1">
+              <p className="mt-2 text-lg font-bold leading-tight text-[var(--navy)]">
                 {listing.lister_role === "AGENT" || listing.lister_role === "AGENCY" ? (
                   <Link href={`/agents/${listing.lister_id}`} className="hover:text-[var(--gold)]">{listing.lister_display_name}</Link>
                 ) : (
                   listing.lister_display_name
                 )}
               </p>
-              {listing.lister_agency_name && <p className="text-sm text-gray-500">{listing.lister_agency_name}</p>}
+              {listing.lister_agency_name && <p className="mt-0.5 text-sm text-slate-500">{listing.lister_agency_name}</p>}
               <Link
                 href={{ pathname: "/feed/create", query: { listing_id: listing.id } }}
-                className="text-xs font-semibold text-[var(--navy)] underline hover:text-[var(--gold)] mt-2 inline-block"
+                className="mt-3 inline-flex items-center rounded-full border border-[var(--navy)]/20 bg-white/70 px-3 py-1 text-xs font-semibold text-[var(--navy)] transition-colors hover:border-[var(--gold)] hover:text-[var(--gold)]"
               >
                 {t("shareOnSocial")}
               </Link>
-              <div className="mt-3 pt-3 border-t border-black/10">
+              <div className="mt-4 border-t border-black/10 pt-4">
                 <RateAndReport subjectUserId={listing.lister_id} />
-                <div className="mt-2">
+                <div className="mt-3">
                   <ReportContentButton kind="listing" id={listing.id} ownerId={listing.lister_id} />
                 </div>
               </div>
@@ -247,7 +269,7 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
                 priceXaf={listing.price_xaf}
                 listingType={listing.listing_type}
               />
-              <ContactListingButton listingId={listing.id} listerId={listing.lister_id} />
+              <ContactListingButton listerId={listing.lister_id} />
               <JoinWaitlistButton listingId={listing.id} />
               <ShareButton
                 variant="detail"

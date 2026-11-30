@@ -60,7 +60,7 @@ export default function UserPublicIndexPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
-  const [activeTab, setActiveTab] = useState<"all" | "hotels" | "hostels" | "apartments" | "all_listings" | "map" | "technician" | "driver">("all");
+  const [activeTab, setActiveTab] = useState<"all" | "hotels" | "hostels" | "apartments" | "all_listings" | "map" | "technician" | "driver" | "stays">("all");
 
   const [pageUrl, setPageUrl] = useState("");
 
@@ -76,12 +76,15 @@ export default function UserPublicIndexPage() {
     getUserPublicIndex(userId)
       .then((data) => {
         setProfile(data);
-        // Set initial smart tab based on what's available
-        if (data.hotels.length > 0 && data.hostels.length === 0 && data.listings.length === 0) {
-          setActiveTab("hotels");
-        } else if (data.hostels.length > 0 && data.hotels.length === 0 && data.listings.length === 0) {
-          setActiveTab("hostels");
-        }
+        // Open straight on the one thing this person offers; with several, start on "All".
+        const sections: ("hotels" | "hostels" | "stays" | "technician" | "driver" | "listings")[] = [];
+        if (data.hotels.length > 0) sections.push("hotels");
+        if (data.hostels.length > 0) sections.push("hostels");
+        if (data.guest_houses.length + data.venues.length > 0) sections.push("stays");
+        if (data.listings.length > 0) sections.push("listings");
+        if (data.technician) sections.push("technician");
+        if (data.driver) sections.push("driver");
+        if (sections.length === 1 && sections[0] !== "listings") setActiveTab(sections[0]);
         setError(null);
       })
       .catch((err) => {
@@ -129,6 +132,8 @@ export default function UserPublicIndexPage() {
     agency: t("role_agency"),
     technician: t("role_technician"),
     driver: t("role_driver"),
+    seller: t("role_seller"),
+    employer: t("role_employer"),
     student: t("role_student"),
     user: t("role_user"),
   };
@@ -219,8 +224,9 @@ export default function UserPublicIndexPage() {
   });
 
   const hasAnyGps = geoProperties.length > 0;
+  const staysCount = profile.guest_houses.length + profile.venues.length;
   const totalOfferingsCount =
-    profile.hotels.length + profile.hostels.length + profile.listings.length;
+    profile.hotels.length + profile.hostels.length + profile.listings.length + staysCount;
 
   return (
     <main className="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
@@ -364,6 +370,20 @@ export default function UserPublicIndexPage() {
               >
                 <IconLayers size={13} />
                 <span>{t("pillProperties", { count: profile.listings.length })}</span>
+              </button>
+            )}
+
+            {staysCount > 0 && (
+              <button
+                onClick={() => setActiveTab("stays")}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1 cursor-pointer ${
+                  activeTab === "stays"
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50"
+                }`}
+              >
+                <IconHotel size={13} />
+                <span>{t("pillStays", { count: staysCount })}</span>
               </button>
             )}
 
@@ -646,6 +666,30 @@ export default function UserPublicIndexPage() {
                   </button>
                 )}
 
+                {staysCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("stays")}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left cursor-pointer ${
+                      activeTab === "stays"
+                        ? "bg-slate-900 text-white shadow-xs"
+                        : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <IconHotel size={16} className={activeTab === "stays" ? "text-amber-400" : "text-slate-400"} />
+                      <span>{t("navStays")}</span>
+                    </div>
+                    <span
+                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                        activeTab === "stays" ? "bg-amber-400 text-slate-950" : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {staysCount}
+                    </span>
+                  </button>
+                )}
+
                 {hasAnyGps && (
                   <button
                     type="button"
@@ -720,6 +764,31 @@ export default function UserPublicIndexPage() {
               </nav>
             </div>
 
+            {/* Other public pages of this user: one link or QR code leads to everything they offer */}
+            {(profile.marketplace_shop || profile.company) && (
+              <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+                <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">{t("morePages")}</p>
+                {profile.marketplace_shop && (
+                  <Link
+                    href={`/marketplace/shop/${userId}`}
+                    className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                  >
+                    <span>🛍️ {t("shopLink", { name: profile.marketplace_shop.name })}</span>
+                    <span className="text-slate-500">{profile.marketplace_shop.listing_count}</span>
+                  </Link>
+                )}
+                {profile.company && (
+                  <Link
+                    href={`/companies/${userId}`}
+                    className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                  >
+                    <span>💼 {t("companyLink", { name: profile.company.name })}</span>
+                    <span className="text-slate-500">{t("openJobsCount", { count: profile.company.open_jobs })}</span>
+                  </Link>
+                )}
+              </div>
+            )}
+
             {/* 3. Portfolio Summary Stats Card */}
             <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-xs">
               <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-3">
@@ -787,6 +856,8 @@ export default function UserPublicIndexPage() {
                     ? t("titleListings", { count: profile.listings.length })
                     : activeTab === "map"
                     ? t("titleMap", { count: geoProperties.length })
+                    : activeTab === "stays"
+                    ? t("titleStays", { count: staysCount })
                     : activeTab === "technician"
                     ? t("titleServices")
                     : t("titleFleet")}
@@ -1246,9 +1317,6 @@ export default function UserPublicIndexPage() {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">
-                    {t("licenseNumber", { number: profile.driver.license_number })}
-                  </p>
                 </div>
 
                 <Link
@@ -1290,8 +1358,60 @@ export default function UserPublicIndexPage() {
           </section>
         )}
 
-        {/* Empty portfolio fallback */}
-        {profile.hotels.length === 0 && profile.hostels.length === 0 && profile.listings.length === 0 && !profile.technician && !profile.driver && (
+        {/* Guest houses and event venues: before this they only appeared as pins on the map */}
+        {(activeTab === "all" || activeTab === "stays") && (profile.guest_houses.length > 0 || profile.venues.length > 0) && (
+          <section className="space-y-4">
+            <h2 className="text-lg font-bold text-slate-900">{t("staysAndVenues")}</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {profile.guest_houses.map((gh) => (
+                <Link
+                  key={`gh-${gh.id}`} href={`/guest-houses/${gh.id}`}
+                  className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col"
+                >
+                  <div className="aspect-16/10 bg-slate-100">
+                    {gh.photo_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={gh.photo_url} alt={gh.quarter_name} className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-300"><IconHotel size={40} /></div>
+                    )}
+                  </div>
+                  <div className="p-5">
+                    <h3 className="font-bold text-slate-900">{gh.name || t("guestHouseIn", { place: gh.quarter_name })}</h3>
+                    <p className="text-xs text-slate-500 mt-1 flex items-center gap-1"><IconMapPin size={13} /> {gh.quarter_name}</p>
+                    {gh.cheapest_rate_xaf ? (
+                      <p className="mt-3 text-sm font-extrabold text-slate-900">
+                        {t("from")} {Number(gh.cheapest_rate_xaf).toLocaleString(locale)} XAF <span className="text-[10px] font-normal text-slate-400">{t("perNight")}</span>
+                      </p>
+                    ) : null}
+                  </div>
+                </Link>
+              ))}
+              {profile.venues.map((v) => (
+                <Link
+                  key={`venue-${v.id}`} href={`/events/${v.id}`}
+                  className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col"
+                >
+                  <div className="aspect-16/10 bg-slate-100">
+                    {v.photo_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={v.photo_url} alt={v.quarter_name} className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-300"><IconHotel size={40} /></div>
+                    )}
+                  </div>
+                  <div className="p-5">
+                    <h3 className="font-bold text-slate-900">{t("venueIn", { place: v.quarter_name })}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{t("spacesCount", { count: v.total_spaces })}</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Empty portfolio fallback: only when there is truly nothing public to show */}
+        {profile.hotels.length === 0 && profile.hostels.length === 0 && profile.listings.length === 0 && profile.guest_houses.length === 0 && profile.venues.length === 0 && !profile.technician && !profile.driver && !profile.marketplace_shop && !profile.company && !profile.student && (
           <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/80 shadow-xs">
             <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
               <IconCompass size={32} />

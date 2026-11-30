@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from "react-native";
+import PhoneInput from "./PhoneInput";
 import { getMyEmergencyContactState, saveMyEmergencyContact, deleteMyEmergencyContact, type EmergencyContact } from "../lib/api";
 import { useI18n } from "../i18n";
 
@@ -68,7 +69,7 @@ export default function EmergencyContactCard() {
       {editing ? (
         <View>
           <TextInput style={styles.input} placeholder={t("emergency.namePlaceholder")} value={name} onChangeText={setName} maxLength={200} />
-          <TextInput style={styles.input} placeholder={t("emergency.phonePlaceholder")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={20} />
+          <PhoneInput style={styles.input} accessibilityLabel={t("emergency.phonePlaceholder")} value={phone} onChangeText={setPhone} />
           {error ? <Text style={styles.error}>{error}</Text> : null}
           <View style={styles.row}>
             <TouchableOpacity style={[styles.primary, (busy || !name.trim() || !phone.trim()) && styles.disabled]} disabled={busy || !name.trim() || !phone.trim()} onPress={save}>

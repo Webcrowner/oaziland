@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "@/i18n/navigation";
 import { MomoBadges, MtnIcon, OrangeIcon } from "@/components/PaymentIcons";
@@ -265,15 +266,13 @@ export default function WalletPayoutCard({
 
               <div>
                 <label htmlFor="payout-phone" className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                  MoMo Phone (+237)
+                  MoMo Phone
                 </label>
-                <input
+                <PhoneInput
                   id="payout-phone"
                   required
-                  type="tel"
-                  placeholder="+237 6XXXXXXXX"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={setPhone}
                   className={inputClass}
                 />
               </div>

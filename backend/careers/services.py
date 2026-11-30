@@ -44,14 +44,36 @@ def validate_cv_pdf(file) -> str:
     return clean
 
 
-def moderate_job_posting_text(*, title: str, company_name: str, description: str):
+def moderate_job_posting_text(*, title: str, company_name: str, description: str, extra: str = ""):
     """Runs automated trust & safety text scoring before a job posting goes live."""
     from trust_safety.models import ModerationAction
     from trust_safety.services import ContentBlockedError, _worst_action, score_text
 
-    text = "\n".join(part for part in (company_name, title, description) if part).strip()
+    text = "\n".join(part for part in (company_name, title, description, extra) if part).strip()
     if text and _worst_action(score_text(text)) == ModerationAction.AUTO_REMOVE:
         raise ContentBlockedError("This job posting was blocked by content moderation. Please remove inappropriate wording and try again.")
+
+
+def downscale_image(file, max_side: int = 1600):
+    """Caps an uploaded picture's longest side so a 10 MB phone photo isn't served in full to every job-board visitor."""
+    from io import BytesIO
+
+    from django.core.files.base import ContentFile
+    from PIL import Image, ImageOps
+
+    file.seek(0)
+    image = Image.open(file)
+    image_format = image.format or "PNG"
+    if max(image.size) <= max_side:
+        file.seek(0)
+        return file
+    image = ImageOps.exif_transpose(image)
+    image.thumbnail((max_side, max_side))
+    if image_format == "JPEG" and image.mode not in ("RGB", "L"):
+        image = image.convert("RGB")
+    buffer = BytesIO()
+    image.save(buffer, format=image_format, quality=85)
+    return ContentFile(buffer.getvalue(), name=getattr(file, "name", "image"))
 
 
 def job_is_open(job_posting, now=None) -> bool:
@@ -62,7 +84,53 @@ def job_is_open(job_posting, now=None) -> bool:
     return job_posting.status == JobPostingStatus.OPEN and (job_posting.closes_at is None or job_posting.closes_at > now)
 
 
-def apply_to_job(*, job_posting, applicant, cover_message: str = "", cv_file=None, years_experience=None):
+class InvalidScreeningAnswersError(Exception):
+    pass
+
+
+class NoApplicantProfileError(Exception):
+    pass
+
+
+def profile_snapshot(user) -> dict:
+    """The applicant's profile as plain data, or raises if they haven't made one."""
+    from .models import ApplicantProfile
+
+    profile = ApplicantProfile.objects.filter(user=user).first()
+    if profile is None:
+        raise NoApplicantProfileError("Create your profile first, or upload a CV.")
+    return {
+        "headline": profile.headline, "summary": profile.summary, "skills": profile.skills,
+        "years_experience": profile.years_experience, "education": profile.education,
+        "experience": profile.experience, "languages": profile.languages,
+    }
+
+
+def check_screening_answers(job_posting, answers) -> list[dict]:
+    """Validates an applicant's answers against the posting's questions and returns the snapshot to store. The question
+    text is copied so the poster can still read what was asked if they later edit the questions."""
+    from .models import ScreeningQuestionKind
+
+    answers = answers if isinstance(answers, dict) else {}
+    snapshot = []
+    for question in job_posting.screening_questions.all():
+        answer = str(answers.get(str(question.id), "") or "").strip()[:500]
+        if not answer:
+            if question.required:
+                raise InvalidScreeningAnswersError(f"Please answer: {question.text}")
+            continue
+        if question.kind == ScreeningQuestionKind.YES_NO:
+            answer = answer.lower()
+            if answer not in ("yes", "no"):
+                raise InvalidScreeningAnswersError(f"Answer yes or no: {question.text}")
+        snapshot.append({
+            "question_id": str(question.id), "question": question.text, "kind": question.kind, "answer": answer,
+            "meets_ideal": not (question.kind == ScreeningQuestionKind.YES_NO and question.ideal_answer) or answer == question.ideal_answer,
+        })
+    return snapshot
+
+
+def apply_to_job(*, job_posting, applicant, cover_message: str = "", cv_file=None, years_experience=None, screening_answers=None, use_profile=False):
     """WHY this checks first rather than letting the real
     unique_together constraint raise a raw IntegrityError: the same
     class of bug already found and fixed for training enrollment
@@ -82,6 +150,10 @@ def apply_to_job(*, job_posting, applicant, cover_message: str = "", cv_file=Non
     if JobApplication.objects.filter(job_posting=job_posting, applicant=applicant).exists():
         raise AlreadyAppliedError("You have already applied to this job posting.")
 
+    answers = check_screening_answers(job_posting, screening_answers)
+    snapshot = profile_snapshot(applicant) if use_profile else {}
+    if years_experience is None and snapshot:
+        years_experience = snapshot["years_experience"]
     cv_filename = validate_cv_pdf(cv_file) if cv_file is not None else ""
     application = JobApplication.objects.create(
         job_posting=job_posting,
@@ -90,6 +162,8 @@ def apply_to_job(*, job_posting, applicant, cover_message: str = "", cv_file=Non
         cv_file=cv_file if cv_file is not None else "",
         cv_filename=cv_filename,
         years_experience=years_experience,
+        screening_answers=answers,
+        profile_snapshot=snapshot,
     )
     notify(
         recipient=job_posting.posted_by, notification_type="JOB_APPLICATION", title="New job application",
@@ -138,6 +212,74 @@ def close_job_posting(*, job_posting):
     job_posting.status = JobPostingStatus.CLOSED
     job_posting.save(update_fields=["status"])
     return job_posting
+
+
+def alert_matches_job(alert, job_posting) -> bool:
+    """A job matches an alert when it satisfies every filter the alert sets (blank filters match anything)."""
+    if alert.role_category and alert.role_category != job_posting.role_category:
+        return False
+    if alert.employment_type and alert.employment_type != job_posting.employment_type:
+        return False
+    if alert.workplace_type and alert.workplace_type != job_posting.workplace_type:
+        return False
+    if alert.quarter_id and alert.quarter_id != job_posting.quarter_id:
+        return False
+    if alert.q:
+        text = f"{job_posting.title} {job_posting.company_name} {job_posting.description}".lower()
+        if alert.q.strip().lower() not in text:
+            return False
+    return True
+
+
+def notify_matching_job_alerts(job_posting) -> int:
+    """Tells each user with a matching alert about a newly published job (once per user, never the poster, never
+    across a block). Returns how many people were notified."""
+    from engagement.services import is_blocked_either_way
+    from notifications.services import notify
+    from .models import JobAlert
+
+    if not job_is_open(job_posting):
+        return 0
+    notified = set()
+    alerts = JobAlert.objects.exclude(user_id=job_posting.posted_by_id).select_related("user")
+    for alert in alerts:
+        if alert.user_id in notified or not alert_matches_job(alert, job_posting):
+            continue
+        if is_blocked_either_way(job_posting.posted_by, alert.user):
+            continue
+        notify(
+            recipient=alert.user, notification_type="JOB_ALERT", title="New job matching your alert",
+            message=f"{job_posting.title}" + (f" — {job_posting.company_name}" if job_posting.company_name else ""),
+            related_reference=str(job_posting.id),
+        )
+        notified.add(alert.user_id)
+    return len(notified)
+
+
+def recommended_jobs(user, limit: int = 20):
+    """Open jobs resembling what the user has applied to or set alerts for (same role category or neighbourhood),
+    newest first, leaving out their own jobs and ones they already applied to."""
+    from django.db.models import Q
+    from django.utils import timezone
+    from .models import JobAlert, JobApplication, JobPosting, JobPostingStatus
+
+    applied = JobApplication.objects.filter(applicant=user).select_related("job_posting")
+    roles = {a.job_posting.role_category for a in applied} | set(
+        JobAlert.objects.filter(user=user).exclude(role_category="").values_list("role_category", flat=True)
+    )
+    quarters = {a.job_posting.quarter_id for a in applied if a.job_posting.quarter_id} | set(
+        JobAlert.objects.filter(user=user, quarter__isnull=False).values_list("quarter_id", flat=True)
+    )
+    if not roles and not quarters:
+        return JobPosting.objects.none()
+    return (
+        JobPosting.objects.filter(status=JobPostingStatus.OPEN)
+        .filter(Q(closes_at__isnull=True) | Q(closes_at__gt=timezone.now()))
+        .filter(Q(role_category__in=roles) | Q(quarter_id__in=quarters))
+        .exclude(posted_by=user)
+        .exclude(applications__applicant=user)
+        .order_by("-posted_at")[:limit]
+    )
 
 
 def reopen_job_posting(*, job_posting):

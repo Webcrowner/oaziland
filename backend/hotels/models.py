@@ -35,6 +35,10 @@ class Hotel(PropertyAsset):
     name = models.CharField(max_length=200, blank=True, default="")
     star_rating = models.PositiveSmallIntegerField(null=True, blank=True)  # 1-5, null = unrated
     verified = models.BooleanField(default=False)
+    # The agent who listed this for its landlord (who stays the owner and is paid). Empty when the owner listed it.
+    listed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="hotels_listed_for_landlords",
+    )
 
     # Dynamic pricing configuration — per-hotel, since the spec makes
     # these "configurable per hotel," not platform-wide constants.

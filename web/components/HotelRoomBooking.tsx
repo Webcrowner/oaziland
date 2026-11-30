@@ -98,6 +98,12 @@ export default function HotelRoomBooking({
   if (roomTypes.length === 0) return null;
 
   const bookingOption = booking && quoteFresh ? quoteFresh.options[booking.id] : null;
+  const stayFields: StayFieldsProps = {
+    checkIn, checkOut, guests,
+    maxGuests: Math.max(...roomTypes.map((r) => r.capacity), 1),
+    status: checking ? t("checking") : quoteError || (quoteFresh ? t("pricesForStay") : t("pickDates")),
+    onCheckIn: chooseCheckIn, onCheckOut: chooseCheckOut, onGuests: setGuests,
+  };
 
   return (
     <section className="mb-6" aria-labelledby="hotel-rooms-heading">
@@ -106,44 +112,7 @@ export default function HotelRoomBooking({
         <p className="text-xs text-slate-500">{t("typeCount", { count: roomTypes.length })}</p>
       </div>
 
-      <div className="mb-4 grid grid-cols-2 sm:grid-cols-[1fr_1fr_auto] gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-          {t("checkIn")}
-          <input
-            ref={checkInRef}
-            type="date"
-            min={localIsoDate()}
-            value={checkIn}
-            onChange={(e) => chooseCheckIn(e.target.value)}
-            className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-slate-800"
-          />
-        </label>
-        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-          {t("checkOut")}
-          <input
-            type="date"
-            min={checkIn || localIsoDate(1)}
-            value={checkOut}
-            onChange={(e) => chooseCheckOut(e.target.value)}
-            className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-slate-800"
-          />
-        </label>
-        <label className="col-span-2 sm:col-span-1 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-          {t("guests")}
-          <select
-            value={guests}
-            onChange={(e) => setGuests(Number(e.target.value))}
-            className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-slate-800"
-          >
-            {Array.from({ length: Math.max(...roomTypes.map((r) => r.capacity), 1) }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>{t("guestCount", { count: n })}</option>
-            ))}
-          </select>
-        </label>
-        <p className="col-span-2 sm:col-span-3 text-xs text-slate-500" aria-live="polite">
-          {checking ? t("checking") : quoteError || (quoteFresh ? t("pricesForStay") : t("pickDates"))}
-        </p>
-      </div>
+      <StayFields inputRef={checkInRef} {...stayFields} className="mb-4" />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {roomTypes.map((roomType) => {
@@ -190,6 +159,7 @@ export default function HotelRoomBooking({
           sharing={{ title: `${open.name} · ${title}`, location: hotel.quarter_name, path: roomPath(open.id) }}
           option={quoteFresh?.options[open.id]}
           guests={guests}
+          stayFields={stayFields}
           onClose={() => setOpenId(null)}
           onBook={() => startBooking(open)}
         />
@@ -222,6 +192,39 @@ export default function HotelRoomBooking({
         />
       )}
     </section>
+  );
+}
+
+type StayFieldsProps = {
+  checkIn: string; checkOut: string; guests: number; maxGuests: number; status: string;
+  onCheckIn: (value: string) => void; onCheckOut: (value: string) => void; onGuests: (value: number) => void;
+};
+
+function StayFields({
+  checkIn, checkOut, guests, maxGuests, status, onCheckIn, onCheckOut, onGuests, inputRef, className = "",
+}: StayFieldsProps & { inputRef?: React.Ref<HTMLInputElement>; className?: string }) {
+  const t = useTranslations("HotelRoomBooking");
+  const field = "mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-slate-800";
+  return (
+    <div className={`grid grid-cols-2 sm:grid-cols-[1fr_1fr_auto] gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 ${className}`}>
+      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+        {t("checkIn")}
+        <input ref={inputRef} type="date" min={localIsoDate()} value={checkIn} onChange={(e) => onCheckIn(e.target.value)} className={field} />
+      </label>
+      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+        {t("checkOut")}
+        <input type="date" min={checkIn || localIsoDate(1)} value={checkOut} onChange={(e) => onCheckOut(e.target.value)} className={field} />
+      </label>
+      <label className="col-span-2 sm:col-span-1 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+        {t("guests")}
+        <select value={guests} onChange={(e) => onGuests(Number(e.target.value))} className={field}>
+          {Array.from({ length: maxGuests }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>{t("guestCount", { count: n })}</option>
+          ))}
+        </select>
+      </label>
+      <p className="col-span-2 sm:col-span-3 text-xs text-slate-500" aria-live="polite">{status}</p>
+    </div>
   );
 }
 
@@ -262,13 +265,14 @@ function Features({ roomType, className = "" }: { roomType: RoomTypeSummary; cla
 }
 
 function RoomTypeDialog({
-  roomType, sharing, option, guests, onClose, onBook,
+  roomType, sharing, option, guests, stayFields, onClose, onBook,
 }: {
   roomType: RoomTypeSummary; sharing: { title: string; location: string; path: string };
-  option?: HotelStayOption; guests: number; onClose: () => void; onBook: () => void;
+  option?: HotelStayOption; guests: number; stayFields: StayFieldsProps; onClose: () => void; onBook: () => void;
 }) {
   const t = useTranslations("HotelRoomBooking");
   const locale = useLocale();
+  const checkInRef = useRef<HTMLInputElement>(null);
   const [photoIndex, setPhotoIndex] = useState(0);
   const photo = roomType.photos[photoIndex];
   const state = bookability(roomType, option, guests);
@@ -335,6 +339,7 @@ function RoomTypeDialog({
             <Availability roomType={roomType} option={option} guests={guests} />
           </div>
           <Features roomType={roomType} className="mt-3" />
+          <StayFields inputRef={checkInRef} {...stayFields} className="mt-4" />
           {roomType.description && <p className="mt-4 whitespace-pre-line text-sm text-slate-700">{roomType.description}</p>}
           {(roomType.amenities ?? []).length > 0 && (
             <ul className="mt-4 grid grid-cols-2 gap-1 text-sm text-slate-700">
@@ -344,7 +349,7 @@ function RoomTypeDialog({
           <p className="mt-4 text-xs text-slate-500">{t("escrowNote")}</p>
           <button
             type="button"
-            onClick={onBook}
+            onClick={option ? onBook : () => checkInRef.current?.focus()}
             disabled={state !== "ok"}
             className="mt-4 w-full rounded-xl bg-amber-500 py-3 text-sm font-black text-slate-950 shadow-md shadow-amber-500/20 hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
           >

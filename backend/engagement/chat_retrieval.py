@@ -355,7 +355,7 @@ def hostel_section(area, price_min, price_max) -> str:
     from student_hostels.models import StudentHostel, HostelUnit
 
     header = f"STUDENT HOSTEL SEARCH — area: {area.label or 'not specified'}; budget per semester: {_budget_text(price_min, price_max)}"
-    qs = StudentHostel.objects.filter(deleted_at__isnull=True).select_related("quarter", "quarter__village_or_district")
+    qs = StudentHostel.objects.filter(deleted_at__isnull=True, verified=True).select_related("quarter", "quarter__village_or_district")
     if not area.found:
         popular = [(f"{h.quarter.name} ({h.quarter.village_or_district.name})", 1, _query("/student-hostels", quarter=h.quarter_id)) for h in qs[:4]]
         return "\n".join([header] + _no_area_lines(area, "a student hostel", "/student-hostels", popular))
@@ -397,7 +397,7 @@ def guest_house_section(area) -> str:
     from property.models import GuestHouseLodge
 
     header = f"GUEST HOUSE SEARCH — area: {area.label or 'not specified'} (nightly prices are shown on each guest house page)"
-    qs = GuestHouseLodge.objects.filter(deleted_at__isnull=True).select_related("quarter", "quarter__village_or_district")
+    qs = GuestHouseLodge.objects.filter(deleted_at__isnull=True, verified=True).select_related("quarter", "quarter__village_or_district")
     if not area.found:
         popular = [(f"{g.quarter.name} ({g.quarter.village_or_district.name})", 1, _query("/guest-houses", quarter=g.quarter_id)) for g in qs[:4]]
         return "\n".join([header] + _no_area_lines(area, "a guest house", "/guest-houses", popular))

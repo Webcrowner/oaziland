@@ -1,10 +1,11 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useState, useEffect, useCallback } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import {
   listMyServiceRequests, createServiceRequest, acceptServiceRequest, startServiceRequest, completeServiceRequest,
-  cancelServiceRequest, getMyTechnicianProfile, registerAsTechnician, getMyProfile, uploadServiceRequestPhoto,
+  cancelServiceRequest, getMyTechnicianProfile, getMyProfile, uploadServiceRequestPhoto,
   releaseServiceRequest, markServiceRequestEnRoute, proposeServiceQuote, approveServiceQuote, disputeServiceRequest,
   rateServiceTechnician, getServiceReceipt, rescheduleServiceRequest, fundServiceRequest,
   declineServiceRequest, openServiceRequestToAll, listTechnicianDirectory, submitTechnicianLocationPing,
@@ -16,7 +17,6 @@ import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import MediaUploader from "@/components/MediaUploader";
-import TechnicianDocuments from "@/components/TechnicianDocuments";
 import ServiceRequestChat from "@/components/ServiceRequestChat";
 import ReportContentButton from "@/components/ReportContentButton";
 import GpsCaptureButton from "@/components/GpsCaptureButton";
@@ -30,6 +30,15 @@ const cardCls = "rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-6 shad
 const pillBtnCls = "rounded-xl border border-slate-200 bg-white px-3.5 py-2 min-h-10 sm:min-h-0 text-xs font-bold text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
 const solidBtnCls = "rounded-xl bg-slate-900 px-4 py-2 min-h-10 sm:min-h-0 text-xs font-bold text-amber-300 hover:bg-slate-800 active:scale-[0.98] transition whitespace-nowrap cursor-pointer disabled:opacity-50";
 const dangerBtnCls = "rounded-xl border border-red-200 bg-white px-3.5 py-2 min-h-10 sm:min-h-0 text-xs font-bold text-red-700 hover:bg-red-50 active:scale-[0.98] transition cursor-pointer disabled:opacity-50";
+
+function StepHeading({ step, title }: { step: number; title: string }) {
+  return (
+    <h3 className="mt-2 flex items-center gap-2.5 border-t border-slate-100 pt-4 text-sm font-black text-slate-900 first:mt-0 first:border-0 first:pt-0">
+      <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-xs text-amber-300">{step}</span>
+      {title}
+    </h3>
+  );
+}
 
 const STATUS_VARIANT: Record<string, "navy" | "gold" | "green" | "clay"> = {
   REQUESTED: "gold", ACCEPTED: "navy", EN_ROUTE: "navy", IN_PROGRESS: "navy", COMPLETED: "green", CANCELLED: "clay", DISPUTED: "clay",
@@ -88,15 +97,9 @@ export default function TasklnServicePage() {
   const [submittingPayment, setSubmittingPayment] = useState(false);
   // A real payment is confirmed by the provider after the requester approves it on their phone: poll until it is.
   const [awaitingFundId, setAwaitingFundId] = useState<string | null>(null);
-  const [registerError, setRegisterError] = useState("");
 
-  // Technician self-registration — the real gap this closes:
-  // previously ANY signed-in user could accept a job with zero
-  // registration (the same bug already fixed for OaziGo drivers).
+  // Registration and credentials live on the technician dashboard; this page only needs the profile to unlock the job tabs.
   const [technicianProfile, setTechnicianProfile] = useState<TechnicianProfileItem | null>(null);
-  const [showTechnicianForm, setShowTechnicianForm] = useState(false);
-  const [selectedSpecialties, setSelectedSpecialties] = useState<string[]>([]);
-  const [registeringTechnician, setRegisteringTechnician] = useState(false);
   const [myUserId, setMyUserId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   // Technician picked from the directory (?technician=<id>); the request goes only to them.
@@ -211,24 +214,6 @@ export default function TasklnServicePage() {
     void Promise.resolve().then(() => lookupChosenTechnician(technicianId));
   }, [lookupChosenTechnician]);
 
-  async function handleRegisterTechnician(e: React.FormEvent) {
-    e.preventDefault();
-    const token = localStorage.getItem("access_token");
-    if (!token || selectedSpecialties.length === 0) return;
-    setRegisteringTechnician(true);
-    setRegisterError("");
-    try {
-      await registerAsTechnician(selectedSpecialties, undefined, token);
-      setShowTechnicianForm(false);
-      setSelectedSpecialties([]);
-      load();
-    } catch (err) {
-      setRegisterError(err instanceof Error ? err.message : t("actionFailed"));
-    } finally {
-      setRegisteringTechnician(false);
-    }
-  }
-
   function handleShareLocation() {
     const token = localStorage.getItem("access_token");
     if (!token || !navigator.geolocation) {
@@ -253,10 +238,6 @@ export default function TasklnServicePage() {
         setSharingLocation(false);
       },
     );
-  }
-
-  function toggleSpecialty(value: string) {
-    setSelectedSpecialties((prev) => (prev.includes(value) ? prev.filter((s) => s !== value) : [...prev, value]));
   }
 
   async function handleRequest(e: React.FormEvent) {
@@ -475,8 +456,11 @@ export default function TasklnServicePage() {
         </div>
       </section>
 
-      <form onSubmit={handleRequest} className={`${cardCls} mb-6 flex flex-col gap-3`}>
-        <h2 className="text-base font-black tracking-tight text-slate-900">{t("requestTaskln")}</h2>
+      <form onSubmit={handleRequest} className={`${cardCls} mb-6 flex flex-col gap-4`}>
+        <div>
+          <h2 className="text-lg font-black tracking-tight text-slate-900">{t("requestTaskln")}</h2>
+          <p className="mt-0.5 text-sm text-slate-500">{t("requestIntro")}</p>
+        </div>
         {chosenTechnician && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-sm">
             <span className="font-semibold text-slate-800">{t("requestingTechnician", { name: chosenTechnician.name })}</span>
@@ -495,6 +479,7 @@ export default function TasklnServicePage() {
             </span>
           </div>
         )}
+        <StepHeading step={1} title={t("stepWhat")} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <select aria-label={t("categoryLabel")} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
             {(chosenTechnician ? chosenTechnician.specialties : TASKLN_CATEGORY_CODES).map((value) => <option key={value} value={value}>{labels.category(value)}</option>)}
@@ -520,6 +505,7 @@ export default function TasklnServicePage() {
             <MediaUploader folder="services" accept="image/*" label={t("addProblemPhoto")} onUploaded={(result) => setProblemPhotos((prev) => (prev.length < 5 ? [...prev, result.url] : prev))} />
           )}
         </div>
+        <StepHeading step={2} title={t("stepWhere")} />
         {priority === "URGENT" ? (
           <p className="rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">{t("urgentHint")}</p>
         ) : (
@@ -561,56 +547,14 @@ export default function TasklnServicePage() {
         </div>
       )}
 
-      <div className={`${cardCls} mb-6`}>
-        {technicianProfile ? (
-          <>
-            {technicianProfile.is_verified ? (
-              <p className="flex items-center gap-2 text-sm font-semibold text-emerald-700"><IconCheckCircle size={18} className="shrink-0" /> {t("registeredTechnician")}: {technicianProfile.specialties.map((s) => labels.category(s)).join(", ")}</p>
-            ) : technicianProfile.rejection_reason ? (
-              <p className="flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"><IconAlertCircle size={18} className="mt-0.5 shrink-0" /> {t("technicianRejectedLabel")}: {technicianProfile.rejection_reason}</p>
-            ) : (
-              <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800"><IconAlertCircle size={18} className="shrink-0" /> {t("technicianPendingVerification")}</p>
-            )}
-            {technicianProfile.is_verified && (
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                <label className="font-bold text-slate-600" htmlFor="board-radius">{t("boardRadiusLabel")}</label>
-                <select id="board-radius" value={boardRadius} onChange={(e) => setBoardRadius(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold">
-                  {["10", "30", "100"].map((km) => <option key={km} value={km}>{t("boardRadiusOption", { km })}</option>)}
-                  <option value="all">{t("boardRadiusAll")}</option>
-                </select>
-                <button type="button" onClick={handleShareLocation} disabled={sharingLocation} className={pillBtnCls}>
-                  {sharingLocation ? t("sharingLocation") : t("shareMyLocation")}
-                </button>
-                <span className="text-slate-500">{t("shareLocationHint")}</span>
-              </div>
-            )}
-            <TechnicianDocuments profile={technicianProfile} onSaved={setTechnicianProfile} />
-          </>
-        ) : showTechnicianForm ? (
-          <form onSubmit={handleRegisterTechnician} className="flex flex-col gap-3">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t("selectSpecialties")}</p>
-            {registerError && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">{registerError}</p>}
-            <div className="flex flex-wrap gap-2">
-              {TASKLN_CATEGORY_CODES.map((value) => (
-                <button
-                  type="button"
-                  key={value}
-                  onClick={() => toggleSpecialty(value)}
-                  aria-pressed={selectedSpecialties.includes(value)}
-                  className={`text-xs font-bold px-3.5 py-2 rounded-full border transition-colors cursor-pointer ${selectedSpecialties.includes(value) ? "bg-slate-900 text-amber-300 border-slate-900" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-                >
-                  {labels.category(value)}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-3">
-              <Button disabled={registeringTechnician || selectedSpecialties.length === 0}>{registeringTechnician ? t("requesting") : t("submitRegistration")}</Button>
-              <button type="button" onClick={() => setShowTechnicianForm(false)} className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">{t("cancel")}</button>
-            </div>
-          </form>
-        ) : (
-          <Button variant="secondary" onClick={() => setShowTechnicianForm(true)}>{t("registerAsTechnician")}</Button>
-        )}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-sm shadow-sm">
+        <p className="flex min-w-0 items-center gap-2 font-semibold text-slate-700">
+          <IconWrench size={16} className="shrink-0 text-amber-500" />
+          {!technicianProfile ? t("technicianInvite") : technicianProfile.is_verified ? t("technicianVerifiedLine") : technicianProfile.rejection_reason ? t("technicianRejectedLabel") : t("technicianPendingVerification")}
+        </p>
+        <Link href="/technician-dashboard" className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-slate-900 underline decoration-amber-400 decoration-2 underline-offset-4 hover:text-amber-700">
+          {technicianProfile ? t("manageTechnicianProfile") : t("registerAsTechnician")} <IconChevronRight size={12} />
+        </Link>
       </div>
 
       {actionError && <p className="mb-4 flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"><IconAlertCircle size={16} className="shrink-0" /> {actionError}</p>}
@@ -645,6 +589,19 @@ export default function TasklnServicePage() {
                 {t(`tab_${value}`)}
               </button>
             ))}
+        </div>
+      )}
+      {tab === "board" && technicianProfile?.is_verified && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs">
+          <label className="font-bold text-slate-600" htmlFor="board-radius">{t("boardRadiusLabel")}</label>
+          <select id="board-radius" value={boardRadius} onChange={(e) => setBoardRadius(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold">
+            {["10", "30", "100"].map((km) => <option key={km} value={km}>{t("boardRadiusOption", { km })}</option>)}
+            <option value="all">{t("boardRadiusAll")}</option>
+          </select>
+          <button type="button" onClick={handleShareLocation} disabled={sharingLocation} className={pillBtnCls}>
+            {sharingLocation ? t("sharingLocation") : t("shareMyLocation")}
+          </button>
+          <span className="text-slate-500">{t("shareLocationHint")}</span>
         </div>
       )}
       {status === "loading" || listLoading ? (
@@ -833,7 +790,7 @@ export default function TasklnServicePage() {
                       <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
                         <p className="text-xs text-slate-600">{t("payIntoEscrowHint")}</p>
                         <div className="flex flex-col sm:flex-row gap-2">
-                          <input type="tel" inputMode="tel" autoComplete="tel" aria-label={t("phoneNumberPlaceholder")} placeholder={t("phoneNumberPlaceholder")} value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} className={`${inputCls} flex-1`} />
+                          <PhoneInput aria-label={t("phoneNumberPlaceholder")} value={phoneNumber} onChange={setPhoneNumber} className={`${inputCls} flex-1`} />
                           <button onClick={() => handleFund(request.id)} disabled={!phoneNumber.trim() || submittingPayment} className="rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-amber-300 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50">{t("pay")} {Number(request.quoted_amount_xaf).toLocaleString()} XAF</button>
                           <button onClick={() => setFundingId(null)} className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">{t("cancel")}</button>
                         </div>
@@ -842,7 +799,7 @@ export default function TasklnServicePage() {
 
                     {payingId === request.id && (
                       <div className="flex flex-col sm:flex-row gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
-                        <input type="tel" inputMode="tel" autoComplete="tel" aria-label={t("phoneNumberPlaceholder")} placeholder={t("phoneNumberPlaceholder")} value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} className={`${inputCls} flex-1`} />
+                      <PhoneInput aria-label={t("phoneNumberPlaceholder")} value={phoneNumber} onChange={setPhoneNumber} className={`${inputCls} flex-1`} />
                         <button onClick={() => handleComplete(request.id)} disabled={!phoneNumber.trim() || submittingPayment} className="rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-amber-300 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50">{t("pay")} {Number(request.quoted_amount_xaf).toLocaleString()} XAF</button>
                       </div>
                     )}

@@ -96,6 +96,9 @@ class PropertyAsset(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
+    # deleted_at hides the place from the public. Set with this flag, the owner took it down themselves and may put it
+    # back; without it, support took it down after a report and only support can restore it.
+    unlisted_by_owner = models.BooleanField(default=False)
 
     class Meta:
         db_table = "property_assets"
@@ -320,6 +323,13 @@ class GuestHouseLodge(PropertyAsset):
     towns like Kribi and Limbe. Its bookable rooms are hotels.RoomType rows (the same engine hotels use)."""
     name = models.CharField(max_length=200, blank=True, default="")
     is_coastal_leisure = models.BooleanField(default=False)
+    # New guest houses wait for an Oaziland admin to review them before the public can see or book them.
+    verified = models.BooleanField(default=False)
+    # The agent who listed this guest house for its landlord (who stays the owner and is the one paid). Empty when
+    # the owner listed it themselves; the owner can remove the agent's access at any time.
+    listed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="guest_houses_listed_for_landlords",
+    )
 
     class Meta:
         db_table = "guest_house_lodges"

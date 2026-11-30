@@ -10,7 +10,9 @@ import Panel from "@/components/ui/Panel";
 import StatCard from "@/components/ui/StatCard";
 import ShareAndQrModal from "@/components/ShareAndQrModal";
 import HotelRoomTypesEditor from "@/components/HotelRoomTypesEditor";
+import AgentAccessNotice from "@/components/AgentAccessNotice";
 import StaysPanel from "@/components/StaysPanel";
+import ListingStateControl from "@/components/ListingStateControl";
 import { IconQrCode, IconShare, IconArrowUpRight, IconFileText, IconCreditCard, IconSparkles } from "@/components/Icons";
 
 /**
@@ -153,7 +155,7 @@ export default function HotelDashboardPage() {
               href={`/user/${userId}`}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-colors shadow-2xs"
             >
-              <span>Public Index Page</span>
+              <span>{t("publicIndex")}</span>
               <IconArrowUpRight size={14} />
             </Link>
             <button
@@ -205,15 +207,28 @@ export default function HotelDashboardPage() {
       <StaysPanel mode="host" place="hotel" />
 
       {selectedHotel && (
-        <div className="mb-6">
+        <div className="mb-6 space-y-4">
+          <AgentAccessNotice
+            place={selectedHotel} endpoint="hotels" placeId={selectedHotel.id}
+            onChange={(updated) => setMyHotels((prev) => prev.map((h) => (h.id === updated.id ? updated : h)))}
+          />
+          {selectedHotel.my_access !== "agent" && (
+          <ListingStateControl
+            endpoint="hotels" placeId={selectedHotel.id} state={selectedHotel.listing_state}
+            onChange={(listing_state) => setMyHotels((prev) => prev.map((h) => (h.id === selectedHotel.id ? { ...h, listing_state } : h)))}
+          />
+          )}
           <HotelRoomTypesEditor
             key={selectedHotel.id}
             hotel={selectedHotel}
             onChange={(updated) => setMyHotels((prev) => prev.map((h) => (h.id === updated.id ? updated : h)))}
           />
-          <Link href={`/hotels/${selectedHotel.id}`} className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800">
-            {t("viewGuestPage")} <IconArrowUpRight size={12} />
-          </Link>
+          {/* The public page only exists once Oaziland has approved the hotel. */}
+          {selectedHotel.verified && (
+            <Link href={`/hotels/${selectedHotel.id}`} className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800">
+              {t("viewGuestPage")} <IconArrowUpRight size={12} />
+            </Link>
+          )}
         </div>
       )}
 
@@ -286,8 +301,8 @@ export default function HotelDashboardPage() {
           isOpen={showShareModal}
           onClose={() => setShowShareModal(false)}
           url={shareUrl}
-          title="My Hotel Portfolio"
-          subtitle="Share your verified hotels page and QR code with guests and travelers."
+          title={t("shareTitle")}
+          subtitle={t("shareSubtitle")}
         />
       )}
     </DashboardLayout>

@@ -157,7 +157,7 @@ def test_room_count_cannot_drop_below_rooms_already_booked(hotel):
 def guest_house(hotel):
     from property.models import GuestHouseLodge
     owner = User.objects.create(username="rt_gh_owner", phone="+237699777020")
-    return GuestHouseLodge.objects.create(owner=owner, quarter=hotel.quarter, type="HOUSE", name="Auberge Bastos")
+    return GuestHouseLodge.objects.create(owner=owner, quarter=hotel.quarter, type="HOUSE", name="Auberge Bastos", verified=True)
 
 
 @pytest.mark.django_db

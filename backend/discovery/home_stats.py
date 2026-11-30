@@ -65,8 +65,8 @@ class HomeStatsView(views.APIView):
             "new_listings_24h": published.filter(published_at__gte=day_ago).count(),
             "hotels": Hotel.objects.filter(verified=True).count(),
             "venues": Venue.objects.filter(verified=True).count(),
-            "guest_houses": GuestHouseLodge.objects.count(),
-            "student_hostels": StudentHostel.objects.count(),
+            "guest_houses": GuestHouseLodge.objects.filter(verified=True).count(),
+            "student_hostels": StudentHostel.objects.filter(verified=True).count(),
             "drivers": DriverProfile.objects.filter(is_verified=True).count(),
             "popular_quarters": [
                 {

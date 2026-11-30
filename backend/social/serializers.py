@@ -119,16 +119,26 @@ def _is_own(serializer, author_id) -> bool:
 
 class CommentSerializer(serializers.ModelSerializer):
     author_name = serializers.SerializerMethodField()
+    author_avatar = serializers.SerializerMethodField()
     is_mine = serializers.SerializerMethodField()
     text = serializers.CharField(max_length=MAX_COMMENT_LENGTH)
+    replies = serializers.SerializerMethodField()
 
     class Meta:
         model = Comment
-        fields = ["id", "post", "author", "author_name", "is_mine", "text", "created_at", "edited_at"]
+        fields = ["id", "post", "parent", "author", "author_name", "author_avatar", "is_mine", "text", "created_at", "edited_at", "replies"]
         read_only_fields = ["author", "created_at", "edited_at"]
+
+    def get_replies(self, comment) -> list:
+        # Only filled when a page of comments was loaded together with its replies.
+        replies = getattr(comment, "page_replies", None)
+        return CommentSerializer(replies, many=True, context=self.context).data if replies else []
 
     def get_author_name(self, comment) -> str:
         return _display_name(comment.author)
+
+    def get_author_avatar(self, comment) -> str | None:
+        return getattr(comment.author, "profile_image_url", None) or None
 
     def get_is_mine(self, comment) -> bool:
         return _is_own(self, comment.author_id)
@@ -161,6 +171,8 @@ class PostSerializer(serializers.ModelSerializer):
     reaction_counts = serializers.SerializerMethodField()
     comment_count = serializers.SerializerMethodField()
     is_sponsored = serializers.BooleanField(read_only=True)
+    is_following_author = serializers.SerializerMethodField()
+    is_saved = serializers.SerializerMethodField()
 
     tags = serializers.ListField(
         child=serializers.CharField(max_length=50), write_only=True, required=False, max_length=MAX_POST_TAGS,
@@ -174,9 +186,10 @@ class PostSerializer(serializers.ModelSerializer):
         fields = [
             "id", "author", "author_name", "is_mine", "my_reaction", "is_verified_creator", "poster_role", "post_type",
             "caption", "tag_names", "tags", "media", "media_urls", "linked_listing_id", "status",
-            "published_at", "created_at", "reaction_counts", "comment_count", "is_sponsored",
+            "published_at", "created_at", "edited_at", "reaction_counts", "comment_count", "is_sponsored",
+            "is_following_author", "is_saved",
         ]
-        read_only_fields = ["author", "status", "published_at", "created_at"]
+        read_only_fields = ["author", "status", "published_at", "created_at", "edited_at"]
 
     def validate_caption(self, value):
         if len(value) > MAX_CAPTION_LENGTH:
@@ -239,36 +252,18 @@ class PostSerializer(serializers.ModelSerializer):
     def get_comment_count(self, post) -> int:
         return post.comments.count()
 
-
-class ReelSerializer(PostSerializer):
-    """A post as one full-screen video card: everything PostSerializer gives, plus the
-    counters, the viewer's follow/save state, and a small preview of the linked listing
-    so the card can show price + place and link straight to the description page."""
-    author_username = serializers.CharField(source="author.username", read_only=True)
-    author_avatar = serializers.SerializerMethodField()
-    is_following_author = serializers.SerializerMethodField()
-    is_saved = serializers.SerializerMethodField()
-    share_count = serializers.SerializerMethodField()
-    listing_preview = serializers.SerializerMethodField()
-
-    class Meta(PostSerializer.Meta):
-        fields = PostSerializer.Meta.fields + [
-            "author_username", "author_avatar", "is_following_author", "is_saved", "share_count",
-            "view_count", "listing_preview",
-        ]
-        read_only_fields = PostSerializer.Meta.read_only_fields + ["view_count"]
-
     def _viewer(self):
         request = self.context.get("request")
         return request.user if request and request.user.is_authenticated else None
-
-    def get_author_avatar(self, post) -> str | None:
-        return getattr(post.author, "profile_image_url", None) or None
 
     def get_is_following_author(self, post) -> bool:
         viewer = self._viewer()
         if viewer is None or viewer.id == post.author_id:
             return False
+        # A feed page passes the viewer's follows for just its own authors, so a card costs no query.
+        followed = self.context.get("followed_author_ids")
+        if followed is not None:
+            return post.author_id in followed
         from .models import Follow
         return Follow.objects.filter(follower=viewer, followee_id=post.author_id).exists()
 
@@ -276,8 +271,31 @@ class ReelSerializer(PostSerializer):
         viewer = self._viewer()
         if viewer is None:
             return False
+        saved = self.context.get("saved_post_ids")
+        if saved is not None:
+            return post.id in saved
         from .models import Favorite
         return Favorite.objects.filter(user=viewer, post=post).exists()
+
+
+class ReelSerializer(PostSerializer):
+    """A post as one full-screen video card: everything PostSerializer gives, plus the
+    counters, the viewer's follow/save state, and a small preview of the linked listing
+    so the card can show price + place and link straight to the description page."""
+    author_username = serializers.CharField(source="author.username", read_only=True)
+    author_avatar = serializers.SerializerMethodField()
+    share_count = serializers.SerializerMethodField()
+    listing_preview = serializers.SerializerMethodField()
+
+    class Meta(PostSerializer.Meta):
+        fields = PostSerializer.Meta.fields + [
+            "author_username", "author_avatar", "share_count",
+            "view_count", "listing_preview",
+        ]
+        read_only_fields = PostSerializer.Meta.read_only_fields + ["view_count"]
+
+    def get_author_avatar(self, post) -> str | None:
+        return getattr(post.author, "profile_image_url", None) or None
 
     def get_share_count(self, post) -> int:
         from .models import ShareEvent

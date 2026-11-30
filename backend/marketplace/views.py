@@ -21,10 +21,10 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
 from .models import WarehouseListing, StoreListing, BusinessListing, CarListing, GoodsListing, GoodsCategory, GoodsCondition, RideBooking, RideStatus, ListingCondition, Vehicle, DriverProfile, MarketplaceMedia, MarketplaceOrder, MarketplaceOrderStatus, MarketplaceOffer, PriceBasis, RideEmergencyContact
-from .models import RideIssueReport, RideIssueStatus
+from .models import RideIssueReport, RideIssueStatus, DriverSos
 from .models import CarBodyType, FuelType, Transmission, Drivetrain, VehicleCondition, CarBlockedPeriod
 from .serializers import (
-    PlaceOrderSerializer, OrderDisputeSerializer, OrderReviewSerializer, ShipmentUpdateSerializer, ReturnRequestSerializer, ReturnResponseSerializer, MarketplaceOrderSerializer, EmergencyContactSerializer, EmergencyContactStatusSerializer, AdminSosRideSerializer,
+    PlaceOrderSerializer, OrderDisputeSerializer, OrderReviewSerializer, ShipmentUpdateSerializer, ReturnRequestSerializer, ReturnResponseSerializer, MarketplaceOrderSerializer, EmergencyContactSerializer, EmergencyContactStatusSerializer, AdminSosRideSerializer, AdminDriverSosSerializer,
     AddMediaSerializer, SetAvailabilitySerializer,
     WarehouseListingSerializer, StoreListingSerializer, BusinessListingSerializer, CarListingSerializer, GoodsListingSerializer,
     CarBlockedPeriodSerializer, CarRentalQuoteSerializer, BoostListingSerializer,
@@ -36,7 +36,7 @@ from .serializers import (
 )
 from .services import (
     search_marketplace_listings, marketplace_listing_queryset, with_listing_related, MarketplaceFeed, LISTING_ORDERINGS, CAR_ORDERINGS, DEFAULT_NEAR_RADIUS_KM, MAX_NEAR_RADIUS_KM, estimate_ride_fare, request_ride, accept_ride, start_ride, complete_ride_with_payment, attach_condition,
-    quote_ride, cancel_ride, release_ride, raise_sos, RideStateError,
+    quote_ride, cancel_ride, release_ride, raise_sos, raise_driver_sos, NotADriverError, RideStateError,
     moderate_listing_text, moderate_listing_photo,
     category_models, place_order, mark_handed_over, approve_rental_request, confirm_receipt, cancel_order, decline_order, dispute_order, return_deposit, claim_deposit,
     OrderError, ListingNotAvailableError, NotPartyToOrderError,
@@ -1126,6 +1126,22 @@ class MyDriverLocationView(APIView):
         return Response(DriverProfileSerializer(profile).data)
 
 
+class MyDriverSosView(APIView):
+    """A driver asks for help: on a trip it goes out on that ride, otherwise as a standalone alert."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(request=RideSosSerializer, responses={200: dict, 403: dict})
+    def post(self, request):
+        serializer = RideSosSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            result = raise_driver_sos(user=request.user, latitude=data.get("latitude"), longitude=data.get("longitude"), note=data.get("note", ""))
+        except NotADriverError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_403_FORBIDDEN)
+        return Response(result)
+
+
 class MyEmergencyContactView(APIView):
     """The person a user wants told when they press SOS on a ride. One per user; they set, change and remove it."""
     permission_classes = [permissions.IsAuthenticated]
@@ -1219,6 +1235,33 @@ class AdminSosRideViewSet(viewsets.ReadOnlyModelViewSet):
             RideBooking.objects.filter(pk=ride.pk).update(sos_resolved_at=timezone.now(), sos_resolved_by=request.user)
             ride.refresh_from_db()
         return Response(AdminSosRideSerializer(ride).data)
+
+
+class AdminDriverSosViewSet(viewsets.ReadOnlyModelViewSet):
+    """Drivers' SOS alerts raised outside a trip, newest first. Open ones by default; ?status=resolved or ?status=all."""
+    serializer_class = AdminDriverSosSerializer
+    permission_classes = [IsAdminRole]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return DriverSos.objects.none()
+        queryset = DriverSos.objects.select_related("driver", "driver__ride_emergency_contact", "driver__driver_profile").prefetch_related("driver__driver_profile__vehicles")
+        wanted = self.request.query_params.get("status", "open")
+        if wanted == "open":
+            return queryset.filter(resolved_at__isnull=True)
+        if wanted == "resolved":
+            return queryset.filter(resolved_at__isnull=False)
+        return queryset
+
+    @action(detail=True, methods=["post"])
+    @extend_schema(request=None, responses={200: AdminDriverSosSerializer})
+    def resolve(self, request, pk=None):
+        from django.utils import timezone
+        alert = self.get_object()
+        if alert.resolved_at is None:
+            DriverSos.objects.filter(pk=alert.pk).update(resolved_at=timezone.now(), resolved_by=request.user)
+            alert.refresh_from_db()
+        return Response(AdminDriverSosSerializer(alert).data)
 
 
 class AdminRideViewSet(viewsets.ReadOnlyModelViewSet):

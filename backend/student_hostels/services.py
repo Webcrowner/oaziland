@@ -19,15 +19,16 @@ class NoAvailableUnitError(Exception):
     pass
 
 
-def create_student_hostel(*, owner_profile, quarter, property_type, latitude=None, longitude=None):
+def create_student_hostel(*, owner_profile, quarter, property_type, latitude=None, longitude=None, verified=True):
     """Creates a StudentHostel, keeping PropertyAsset.owner (inherited,
     a plain User) and owner_profile.account_user in sync — see the
-    docstring on StudentHostel for why both exist."""
+    docstring on StudentHostel for why both exist. Hostels made by internal code (seeders, tests) are
+    approved; the public API passes verified=False so an admin reviews them first."""
     from .models import StudentHostel
     return StudentHostel.objects.create(
         owner=owner_profile.account_user, owner_profile=owner_profile,
         quarter=quarter, type="STUDENT_HOSTEL", property_type=property_type,
-        latitude=latitude, longitude=longitude,
+        latitude=latitude, longitude=longitude, verified=verified,
     )
 
 

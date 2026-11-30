@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import PhoneInput from "../components/PhoneInput";
 import { getMyCreatorPremiumStatus, subscribeCreatorPremium, cancelCreatorPremium } from "../lib/api";
 
 /** Creator Premium — mobile parity with the web app's /premium page. */
@@ -65,7 +66,7 @@ export default function PremiumScreen() {
         </View>
       ) : (
         <View>
-          <TextInput style={styles.input} placeholder="Phone number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+          <PhoneInput style={styles.input} accessibilityLabel="Phone number" value={phone} onChangeText={setPhone} />
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
           <TouchableOpacity style={styles.subscribeButton} onPress={handleSubscribe} disabled={submitting}>
             {submitting ? <ActivityIndicator color="#1B2A4A" /> : <Text style={styles.subscribeButtonText}>Subscribe</Text>}

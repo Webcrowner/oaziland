@@ -2,6 +2,7 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { MtnIcon, OrangeIcon } from "@/components/PaymentIcons";
+import InstallAppButton from "@/components/InstallAppButton";
 import { IconShieldCheck, IconLock, IconPhoneCall } from "./Icons";
 
 /**
@@ -75,6 +76,9 @@ export default function Footer() {
               </span>
               <span>• Visa</span>
             </div>
+          </div>
+          <div className="mt-3">
+            <InstallAppButton />
           </div>
         </div>
 

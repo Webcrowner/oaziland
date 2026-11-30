@@ -17,7 +17,7 @@ export const en = {
   "auth.mfaHow": "How should we send your verification code?",
   "auth.mfaSms": "Text Message (SMS)",
   "auth.mfaEmail": "Email",
-  "auth.mfaPhonePlaceholder": "Phone number (+237...)",
+  "auth.mfaPhonePlaceholder": "Phone number",
   "auth.mfaEmailPlaceholder": "Email address",
   "auth.mfaSendCode": "Send Code",
   "auth.mfaSendFailed": "Could not send the code. Please check the details and try again.",

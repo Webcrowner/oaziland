@@ -20,6 +20,8 @@ export const metadata: Metadata = {
   title: "Oaziland — Real Estate in Cameroon",
   description: "Verified property listings, secure Mobile Money payments, and trusted local agents across Cameroon.",
   manifest: "/manifest.json",
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/icon-192.png" },
+  appleWebApp: { capable: true, title: "Oaziland", statusBarStyle: "default" },
 };
 
 // viewport-fit=cover lets env(safe-area-inset-*) work on notched phones (bottom tab bar).
@@ -27,6 +29,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#1B2A4A",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

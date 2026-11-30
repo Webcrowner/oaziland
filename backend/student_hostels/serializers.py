@@ -75,8 +75,8 @@ class StudentHostelSerializer(OwnerRoleSerializerMixin, serializers.ModelSeriali
 
     class Meta:
         model = StudentHostel
-        fields = ["id", "name", "owner", "owner_name", "listed_by", "listed_by_name", "lister_role", "lister_average_rating", "lister_rating_count", "property_type", "quarter", "quarter_name", "latitude", "longitude", "description", "amenities", "units", "photos", "room_types", "from_price"]
-        read_only_fields = ["name", "listed_by", "description", "amenities"]
+        fields = ["id", "name", "owner", "owner_name", "listed_by", "listed_by_name", "lister_role", "lister_average_rating", "lister_rating_count", "property_type", "quarter", "quarter_name", "latitude", "longitude", "description", "amenities", "units", "photos", "room_types", "from_price", "listing_state", "verified"]
+        read_only_fields = ["name", "listed_by", "description", "amenities", "verified"]
 
     def get_lister_role(self, obj) -> str:
         """An agent-listed hostel shows the agent's role; otherwise the owner's (see OwnerRoleSerializerMixin)."""

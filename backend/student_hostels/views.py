@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
 from oaziland.permissions import IsAdminRole, IsKycVerified
 from property.models import PropertyAssetPhoto
+from property.listing_state import ListingStateActionsMixin
 from .models import StudentHostel, RoomAllocation, WelfareAlert, ParentGuardianAccess
 from .serializers import (
     StudentHostelSerializer,
@@ -36,13 +37,16 @@ from .services import (
 )
 
 
-class StudentHostelViewSet(viewsets.ModelViewSet):
+class StudentHostelViewSet(ListingStateActionsMixin, viewsets.ModelViewSet):
     # WHY no prefetch_related("units") here: that relation returns base
     # Unit rows (see StudentHostelSerializer's own docstring for why),
     # not the HostelUnit subclass instances the serializer actually
     # needs — the serializer queries HostelUnit directly instead.
     serializer_class = StudentHostelSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    # Hostels change through their own owner/manager-checked actions (set-location, photos, room management); a plain
+    # PUT/PATCH/DELETE would let any signed-in user edit or delete someone else's hostel.
+    http_method_names = ["get", "post", "head", "options"]
 
     def get_permissions(self):
         # Listing a hostel (a real financial/legal commitment) needs
@@ -50,16 +54,30 @@ class StudentHostelViewSet(viewsets.ModelViewSet):
         # listings — browsing stays completely open to anyone.
         if self.action == "create":
             return [IsKycVerified()]
+        if self.action in ("verify", "unverify"):
+            return [IsAdminRole()]
         return super().get_permissions()
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return StudentHostel.objects.none()
+        from django.db.models import Q
         from trust_safety.report_targets import visible_places
-        return visible_places(
-            StudentHostel.objects.select_related("owner__agent_profile", "listed_by__agent_profile").prefetch_related("asset_photos").order_by("-created_at"),
-            self.request.user,
-        )
+        user = self.request.user
+        everything = StudentHostel.objects.select_related("owner__agent_profile", "listed_by__agent_profile").prefetch_related("asset_photos").order_by("-created_at")
+        if user.is_authenticated and hasattr(user, "admin_profile"):
+            # The review queue asks for only the hostels still waiting, so they aren't buried past page 1.
+            if self.action == "list" and self.request.query_params.get("verified") == "false":
+                return everything.filter(verified=False)
+            return everything
+        if self.action in ("list", "retrieve"):
+            # Students see reviewed hostels; owners and the agent who listed one also see it while it is waiting.
+            visible = Q(verified=True, deleted_at__isnull=True)
+            if user.is_authenticated:
+                visible |= Q(owner=user) | Q(listed_by=user)
+            return everything.filter(visible)
+        # Other actions run their own owner checks, so a stranger gets a clear answer rather than a 404.
+        return visible_places(everything, user)
 
     @extend_schema(request=None, responses={200: dict, 201: dict})
     @action(detail=True, methods=["get", "post"], url_path="reviews", permission_classes=[permissions.AllowAny])
@@ -104,6 +122,7 @@ class StudentHostelViewSet(viewsets.ModelViewSet):
             property_type=data["property_type"],
             latitude=data.get("latitude"),
             longitude=data.get("longitude"),
+            verified=False,
         )
         if name:
             hostel.name = name
@@ -114,6 +133,28 @@ class StudentHostelViewSet(viewsets.ModelViewSet):
         """The owner, an active manager (full or bookings), or an admin."""
         from .management import can_manage
         return can_manage(request.user, hostel)
+
+    @action(detail=True, methods=["post"], url_path="verify")
+    def verify(self, request, pk=None):
+        """Admin approval: the hostel becomes public and bookable. Its owner (and the agent who listed it) are told."""
+        from .agents import notify_review_result
+        hostel = self.get_object()
+        if not hostel.verified:
+            hostel.verified = True
+            hostel.save(update_fields=["verified"])
+            notify_review_result(hostel, approved=True)
+        return Response(StudentHostelSerializer(hostel, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"], url_path="unverify")
+    def unverify(self, request, pk=None):
+        """Admin sends a hostel back to review: it leaves the public listings and stops taking bookings."""
+        from .agents import notify_review_result
+        hostel = self.get_object()
+        if hostel.verified:
+            hostel.verified = False
+            hostel.save(update_fields=["verified"])
+            notify_review_result(hostel, approved=False)
+        return Response(StudentHostelSerializer(hostel, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="set-location")
     def set_location(self, request, pk=None):
@@ -190,7 +231,7 @@ class MyHostelWaitlistView(APIView):
         input_serializer.is_valid(raise_exception=True)
         data = input_serializer.validated_data
 
-        hostel = StudentHostel.objects.filter(id=data["hostel"]).first()
+        hostel = StudentHostel.objects.filter(id=data["hostel"], verified=True, deleted_at__isnull=True).first()
         if hostel is None:
             return Response({"detail": "That hostel was not found."}, status=status.HTTP_404_NOT_FOUND)
         from .models import Semester
@@ -322,7 +363,8 @@ class HostelRoomsViewSet(viewsets.GenericViewSet):
 
     @action(detail=True, methods=["post"], url_path="room-types")
     def room_types(self, request, pk=None):
-        """Create a room type, or update one (send its "room_type" id)."""
+        """Create a room type, or update one (send its "room_type" id). "room_count" (and an optional "room_prefix"
+        such as "A-") creates or removes numbered rooms under it, so the type is described and priced only once."""
         from .room_types import room_type_for, save_room_type
 
         def work(hostel, data):

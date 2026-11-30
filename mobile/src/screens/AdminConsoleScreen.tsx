@@ -8,8 +8,8 @@ import type { RootStackParamList } from "../navigation/AppNavigator";
 import {
   getAdminConsoleSummary, listAdminVerificationRequests, approveVerificationRequest, rejectVerificationRequest,
   listAdminContentReports, resolveContentReport,
-  listAdminDisputeCases, respondToDispute, resolveDispute, listAdminSosRides, resolveAdminSosRide,
-  AdminConsoleSummary, AdminVerificationRequest, AdminContentReport, AdminDisputeCase, AdminSosRide,
+  listAdminDisputeCases, respondToDispute, resolveDispute, listAdminSosRides, resolveAdminSosRide, listAdminDriverSos, resolveAdminDriverSos,
+  AdminConsoleSummary, AdminVerificationRequest, AdminContentReport, AdminDisputeCase, AdminSosRide, AdminDriverSos,
 } from "../lib/api";
 
 type Props = NativeStackScreenProps<RootStackParamList, "AdminConsole">;
@@ -29,7 +29,21 @@ export default function AdminConsoleScreen({ navigation }: Props) {
   const [reports, setReports] = useState<AdminContentReport[]>([]);
   const [disputes, setDisputes] = useState<AdminDisputeCase[]>([]);
   const [sosRides, setSosRides] = useState<AdminSosRide[]>([]);
+  const [driverSos, setDriverSos] = useState<AdminDriverSos[]>([]);
   const seenSosRef = useRef<Set<string>>(new Set());
+
+  const notifyNewDriverSos = useCallback((incoming: AdminDriverSos[]) => {
+    for (const alert of incoming) {
+      const key = `driver:${alert.id}:${alert.raised_at}`;
+      if (seenSosRef.current.has(key)) continue;
+      seenSosRef.current.add(key);
+      Vibration.vibrate([0, 400, 200, 400]);
+      Notifications.scheduleNotificationAsync({
+        content: { title: `🆘 OaziGo driver SOS — ${alert.driver?.name ?? ""}`, body: alert.note || alert.driver?.phone || "", sound: true },
+        trigger: null,
+      }).catch(() => {});
+    }
+  }, []);
 
   const notifyNewSos = useCallback((incoming: AdminSosRide[]) => {
     for (const ride of incoming) {
@@ -56,9 +70,10 @@ export default function AdminConsoleScreen({ navigation }: Props) {
         return;
       }
       try {
-        const [summaryData, verificationsData, reportsData, disputesData, sosData] = await Promise.all([
+        const [summaryData, verificationsData, reportsData, disputesData, sosData, driverSosData] = await Promise.all([
           getAdminConsoleSummary(), listAdminVerificationRequests(), listAdminContentReports(), listAdminDisputeCases(),
           listAdminSosRides().catch(() => ({ count: 0, results: [] as AdminSosRide[] })),
+          listAdminDriverSos().catch(() => ({ count: 0, results: [] as AdminDriverSos[] })),
         ]);
         setSummary(summaryData);
         setVerifications(verificationsData.results);
@@ -66,12 +81,14 @@ export default function AdminConsoleScreen({ navigation }: Props) {
         setDisputes(disputesData.results);
         setSosRides(sosData.results);
         notifyNewSos(sosData.results);
+        setDriverSos(driverSosData.results);
+        notifyNewDriverSos(driverSosData.results);
         setStatus("ready");
       } catch {
         setStatus("notAdmin");
       }
     });
-  }, [notifyNewSos]);
+  }, [notifyNewSos, notifyNewDriverSos]);
 
   useFocusEffect(
     useCallback(() => {
@@ -83,9 +100,15 @@ export default function AdminConsoleScreen({ navigation }: Props) {
             notifyNewSos(sosData.results);
           })
           .catch(() => {});
+        listAdminDriverSos()
+          .then((data) => {
+            setDriverSos(data.results);
+            notifyNewDriverSos(data.results);
+          })
+          .catch(() => {});
       }, 15000);
       return () => clearInterval(interval);
-    }, [loadAll, notifyNewSos])
+    }, [loadAll, notifyNewSos, notifyNewDriverSos])
   );
 
   async function handleApprove(id: string) {
@@ -119,6 +142,12 @@ export default function AdminConsoleScreen({ navigation }: Props) {
 
   async function handleResolveDispute(id: string, outcome: "RELEASE" | "REFUND") {
     const res = await resolveDispute(id, outcome, "");
+    if (!res.ok) return Alert.alert("That action failed", "Please try again.");
+    loadAll();
+  }
+
+  async function handleResolveDriverSos(id: number) {
+    const res = await resolveAdminDriverSos(id);
     if (!res.ok) return Alert.alert("That action failed", "Please try again.");
     loadAll();
   }
@@ -166,7 +195,7 @@ export default function AdminConsoleScreen({ navigation }: Props) {
           { key: "verifications" as const, label: `Verifications (${verifications.length})` },
           { key: "reports" as const, label: `Reports (${reports.length})` },
           { key: "disputes" as const, label: `Disputes (${disputes.length})` },
-          { key: "sos" as const, label: `SOS (${sosRides.length})` },
+          { key: "sos" as const, label: `SOS (${sosRides.length + driverSos.length})` },
         ]).map((t) => (
           <TouchableOpacity key={t.key} style={[styles.tab, tab === t.key && styles.tabSelected]} onPress={() => setTab(t.key)}>
             <Text style={[styles.tabText, tab === t.key && styles.tabTextSelected]}>{t.label}</Text>
@@ -215,8 +244,34 @@ export default function AdminConsoleScreen({ navigation }: Props) {
         ))
       )}
 
+      {tab === "sos" && driverSos.map((alert) => {
+        const lat = alert.latitude ?? alert.last_latitude;
+        const lng = alert.longitude ?? alert.last_longitude;
+        return (
+          <View key={`driver-${alert.id}`} style={[styles.card, { borderColor: "#F87171" }]}>
+            <Text style={styles.cardTitle}>🆘 Driver SOS — {alert.driver?.name ?? "—"} ({alert.driver?.phone})</Text>
+            <Text style={styles.cardSubtitle}>{new Date(alert.raised_at).toLocaleString()} · Not on a trip · {alert.is_online ? "Online" : "Offline"}</Text>
+            {alert.note ? <Text style={styles.cardTitle}>“{alert.note}”</Text> : null}
+            {alert.vehicles.length > 0 ? <Text style={styles.cardSubtitle}>Vehicle: {alert.vehicles.map((v) => `${v.make} ${v.model}, ${v.plate_number}`).join(" · ")}</Text> : null}
+            {alert.driver_contact ? <Text style={styles.cardSubtitle}>Emergency contact: {alert.driver_contact.name} ({alert.driver_contact.phone})</Text> : null}
+            <View style={styles.actionRow}>
+              {lat && lng ? (
+                <TouchableOpacity style={styles.neutralButton} onPress={() => Linking.openURL(`https://www.google.com/maps?q=${lat},${lng}`)}>
+                  <Text style={styles.actionButtonTextDark}>{alert.latitude ? "Open map" : "Last known location"}</Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={styles.cardSubtitle}>No location shared</Text>
+              )}
+              <TouchableOpacity style={styles.approveButton} onPress={() => handleResolveDriverSos(alert.id)}>
+                <Text style={styles.actionButtonText}>Mark handled</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        );
+      })}
+
       {tab === "sos" && (
-        sosRides.length === 0 ? <Text style={styles.empty}>No open SOS alerts from OaziGo rides.</Text> :
+        sosRides.length === 0 && driverSos.length === 0 ? <Text style={styles.empty}>No open SOS alerts from OaziGo rides.</Text> :
         sosRides.map((ride) => (
           <View key={ride.id} style={[styles.card, { borderColor: "#FCA5A5" }]}>
             <Text style={styles.cardTitle}>🆘 {ride.raised_by?.name ?? "—"} ({ride.raised_by?.phone})</Text>

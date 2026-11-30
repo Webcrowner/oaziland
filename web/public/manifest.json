@@ -1,15 +1,22 @@
 {
+  "id": "/",
   "name": "Oaziland",
   "short_name": "Oaziland",
+  "description": "Verified property listings, hotels, marketplace, jobs and Mobile Money payments across Cameroon.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#ffffff",
   "theme_color": "#1B2A4A",
   "icons": [
-    {
-      "src": "/logo.png",
-      "sizes": "800x590",
-      "type": "image/png"
-    }
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Search properties", "url": "/search", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Marketplace", "url": "/marketplace", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Jobs", "url": "/careers", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

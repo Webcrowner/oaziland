@@ -1,8 +1,14 @@
 import { useState, useEffect } from "react";
-import { View, Text, FlatList, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, FlatList, StyleSheet, ActivityIndicator, TouchableOpacity } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { searchStudentHostels, StudentHostel } from "../lib/api";
+import { useI18n } from "../i18n";
+import type { RootStackParamList } from "../navigation/AppNavigator";
 
 export default function StudentHostelsScreen() {
+  const { t } = useI18n();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [hostels, setHostels] = useState<StudentHostel[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -26,6 +32,16 @@ export default function StudentHostelsScreen() {
       data={hostels}
       keyExtractor={(item) => item.id}
       contentContainerStyle={styles.list}
+      ListHeaderComponent={
+        <View>
+          <TouchableOpacity style={styles.listButton} onPress={() => navigation.navigate("ListHostel")}>
+            <Text style={styles.listButtonText}>{t("hostel.listButton")}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.manageButton} onPress={() => navigation.navigate("HostelOwner")}>
+            <Text style={styles.manageButtonText}>{t("hostelOwn.button")}</Text>
+          </TouchableOpacity>
+        </View>
+      }
       ListEmptyComponent={<Text style={styles.empty}>No student hostels are listed yet.</Text>}
       renderItem={({ item }) => (
         <View style={styles.card}>
@@ -50,6 +66,10 @@ export default function StudentHostelsScreen() {
 const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: "center", alignItems: "center" },
   list: { padding: 16 },
+  listButton: { backgroundColor: "#C9A227", borderRadius: 8, paddingVertical: 12, alignItems: "center", marginBottom: 12 },
+  listButtonText: { color: "#1B2A4A", fontWeight: "700" },
+  manageButton: { borderWidth: 1, borderColor: "#1B2A4A", borderRadius: 8, paddingVertical: 10, alignItems: "center", marginBottom: 12 },
+  manageButtonText: { color: "#1B2A4A", fontWeight: "700" },
   empty: { textAlign: "center", color: "#6B7280", marginTop: 40 },
   card: { backgroundColor: "#fff", borderRadius: 10, marginBottom: 16, overflow: "hidden", borderWidth: 1, borderColor: "#E5E7EB" },
   imagePlaceholder: { height: 140, backgroundColor: "#E5E7EB", justifyContent: "center", alignItems: "center" },

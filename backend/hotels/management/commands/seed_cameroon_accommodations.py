@@ -168,7 +168,7 @@ class Command(BaseCommand):
             owner_profile=owner_profile,
             quarter=q_molyko,
             type="STUDENT_HOSTEL",
-            defaults={"property_type": "STUDIO_COMPLEX", "description": "Molyko Campus Heights Residence near University of Buea."},
+            defaults={"property_type": "STUDIO_COMPLEX", "verified": True, "description": "Molyko Campus Heights Residence near University of Buea."},
         )
         if created:
             HostelUnit.objects.create(
@@ -189,7 +189,7 @@ class Command(BaseCommand):
             owner_profile=owner_profile,
             quarter=q_ngoa,
             type="STUDENT_HOSTEL",
-            defaults={"property_type": "SELF_CONTAIN_COMPOUND", "description": "Ngoa-Ekellé University Hall near University of Yaoundé I."},
+            defaults={"property_type": "SELF_CONTAIN_COMPOUND", "verified": True, "description": "Ngoa-Ekellé University Hall near University of Yaoundé I."},
         )
         if created:
             HostelUnit.objects.create(
@@ -210,7 +210,7 @@ class Command(BaseCommand):
             owner=host,
             quarter=q_kribi,
             type="GUEST_HOUSE_LODGE",
-            defaults={"description": "Charming beachfront guest lodge in Kribi."},
+            defaults={"description": "Charming beachfront guest lodge in Kribi.", "verified": True},
         )
         if not gh1.name:
             gh1.name = "Kribi Beach Lodge"

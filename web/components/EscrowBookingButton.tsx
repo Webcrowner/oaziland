@@ -27,19 +27,14 @@ export default function EscrowBookingButton({
 
   return (
     <>
-      <div className="space-y-1.5">
-        <button
-          onClick={() => setModalOpen(true)}
-          className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs sm:text-sm font-black transition-all shadow-md shadow-slate-900/15 flex items-center justify-center gap-2 border border-slate-700/80"
-        >
-          <IconLock size={15} className="text-amber-400" />
-          <span>{isRent ? "Lock Rental Deposit via Escrow" : "Reserve Property with Escrow Deposit"}</span>
-        </button>
-        <p className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-500">
-          <MomoBadges size={15} />
-          <span>MTN MoMo &amp; Orange Money</span>
-        </p>
-      </div>
+      <button
+        onClick={() => setModalOpen(true)}
+        className="w-full py-3 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs sm:text-sm font-black transition-all shadow-md shadow-slate-900/15 flex items-center justify-center gap-2 border border-slate-700/80"
+      >
+        <IconLock size={15} className="text-amber-400 shrink-0" />
+        <span className="whitespace-nowrap">{isRent ? "Lock Rental Deposit via Escrow" : "Reserve Property with Escrow Deposit"}</span>
+        <MomoBadges size={24} />
+      </button>
 
       <BookingCheckoutModal
         isOpen={modalOpen}

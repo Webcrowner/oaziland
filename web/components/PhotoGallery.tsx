@@ -23,7 +23,7 @@ export default function PhotoGallery({ photos }: { photos: ListingPhotoItem[] })
 
   if (photos.length === 0) {
     return (
-      <div className="h-64 md:h-[28rem] bg-gray-100 rounded-lg flex items-center justify-center text-gray-400 mb-6">
+      <div className="h-64 md:h-[28rem] bg-gray-100 rounded-2xl flex items-center justify-center text-gray-400 mb-6">
         {t("noPhotoYet")}
       </div>
     );
@@ -48,7 +48,7 @@ export default function PhotoGallery({ photos }: { photos: ListingPhotoItem[] })
       }}
     >
       <div
-        className="relative h-72 md:h-[28rem] rounded-lg overflow-hidden bg-black"
+        className="relative h-72 md:h-[28rem] rounded-2xl overflow-hidden bg-black"
         onTouchStart={(e) => {
           touchStartX.current = e.touches[0].clientX;
         }}

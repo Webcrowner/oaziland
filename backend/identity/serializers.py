@@ -66,6 +66,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
     account_status = serializers.CharField(read_only=True)
     is_admin = serializers.SerializerMethodField()
     is_agent = serializers.SerializerMethodField()
+    is_agency = serializers.SerializerMethodField()
     is_landlord = serializers.SerializerMethodField()
     is_student = serializers.SerializerMethodField()
     is_technician = serializers.SerializerMethodField()
@@ -76,7 +77,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
         fields = [
             "id", "username", "phone", "email", "full_name",
             "preferred_language", "profile_image_url", "verification_status", "account_status",
-            "is_admin", "is_agent", "is_landlord", "is_student",
+            "is_admin", "is_agent", "is_agency", "is_landlord", "is_student",
             "is_technician", "is_driver",
         ]
         read_only_fields = ["verification_status", "account_status"]
@@ -86,6 +87,9 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     def get_is_agent(self, obj) -> bool:
         return hasattr(obj, "agent_profile")
+
+    def get_is_agency(self, obj) -> bool:
+        return hasattr(obj, "agency_profile")
 
     def get_is_landlord(self, obj) -> bool:
         return hasattr(obj, "landlord_profile")

@@ -4,9 +4,10 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as ImagePicker from "expo-image-picker";
 import {
-  createMarketplaceListing, addMarketplaceMedia, listQuarters, uploadMediaFile,
-  type WarehouseListing, type Quarter, type MediaUploadResult,
+  createMarketplaceListing, addMarketplaceMedia, listQuarters, type WarehouseListing, type Quarter, type MediaUploadResult,
 } from "../lib/api";
+import { useMediaUpload } from "../lib/useMediaUpload";
+import UploadProgress from "../components/UploadProgress";
 import { useMarketplaceListings } from "../lib/useMarketplaceListings";
 import LoadMoreButton from "../components/LoadMoreButton";
 import TopBadge from "../components/TopBadge";
@@ -38,9 +39,10 @@ export default function WarehousesScreen() {
   const [quarterId, setQuarterId] = useState("");
   const [coords, setCoords] = useState<Coords | null>(null);
   const [media, setMedia] = useState<MediaUploadResult[]>([]);
-  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const { upload, cancel, progress } = useMediaUpload(setError);
+  const uploadingMedia = progress !== null;
 
   useEffect(() => {
     listQuarters().then((data) => {
@@ -54,17 +56,8 @@ export default function WarehousesScreen() {
     if (status !== "granted") return;
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], quality: 0.7 });
     if (result.canceled || !result.assets?.[0]) return;
-    setUploadingMedia(true);
-    try {
-      const asset = result.assets[0];
-      const mimeType = asset.mimeType || (asset.type === "video" ? "video/mp4" : "image/jpeg");
-      const uploaded = await uploadMediaFile(asset.uri, mimeType, "marketplace");
-      setMedia((prev) => [...prev, uploaded]);
-    } catch {
-      setError("Could not upload that file. Please try again.");
-    } finally {
-      setUploadingMedia(false);
-    }
+    const uploaded = await upload(result.assets[0], "marketplace");
+    if (uploaded) setMedia((prev) => [...prev, uploaded]);
   }
 
   async function handleSubmit() {
@@ -141,9 +134,11 @@ export default function WarehousesScreen() {
           <MarketplaceFormLocation quarters={quarters} quarterId={quarterId} onQuarterChange={setQuarterId} coords={coords} onCoordsChange={setCoords} />
           <MarketplaceConditionsFields category="warehouses" value={conditions} onChange={setConditions} />
 
-          <TouchableOpacity style={styles.photoButton} onPress={handlePickPhoto} disabled={uploadingMedia}>
-            {uploadingMedia ? <ActivityIndicator color="#1B2A4A" /> : <Text style={styles.photoButtonText}>Add Photo or Video</Text>}
-          </TouchableOpacity>
+          {progress ? <UploadProgress progress={progress} onCancel={cancel} /> : (
+            <TouchableOpacity style={styles.photoButton} onPress={handlePickPhoto} disabled={uploadingMedia}>
+              <Text style={styles.photoButtonText}>Add Photo or Video</Text>
+            </TouchableOpacity>
+          )}
           {media.length > 0 && <Text style={styles.mediaCount}>{media.length} file(s) attached</Text>}
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 

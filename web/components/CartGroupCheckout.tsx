@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useEffect, useMemo, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
@@ -255,9 +256,8 @@ export default function CartGroupCheckout({
           ) : (
             <>
               <div className="relative">
-                <input
-                  type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)}
-                  placeholder={tb("phonePlaceholder")} aria-label={tb("phonePlaceholder")}
+                <PhoneInput
+                  required value={phone} onChange={setPhone} aria-label={tb("phonePlaceholder")}
                   className="min-h-11 w-full rounded-lg border pl-3 pr-14 py-2 text-sm"
                 />
                 <MomoBadges size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />

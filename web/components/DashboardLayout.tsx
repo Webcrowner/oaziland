@@ -1,6 +1,11 @@
 "use client";
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
+import { getMyKycStatus, getMyProfile, type UserProfile } from "@/lib/api";
+import { heldRoles } from "@/lib/roles";
+import AddRolePanel from "@/components/AddRolePanel";
+import { MARKETPLACE_NAV_ITEMS } from "@/components/marketplaceNav";
 import SidebarFrame from "@/components/SidebarFrame";
 import NavIconImage, { NAV_ICON_BY_HREF, NavCarIcon } from "@/components/navIcons";
 import {
@@ -15,6 +20,8 @@ import {
   IconFileText,
   IconStar,
   IconUser,
+  IconMessageCircle,
+  IconBell,
 } from "@/components/Icons";
 
 export interface NavItem {
@@ -38,7 +45,6 @@ interface DashboardLayoutProps {
   badge?: string;
   action?: ReactNode;
   children: ReactNode;
-  navGroups?: NavGroup[];
 }
 
 const ROLE_NAV: Record<
@@ -46,173 +52,204 @@ const ROLE_NAV: Record<
   { roleLabel: string; roleIcon: React.ComponentType<{ size?: number; className?: string }>; defaultGroups: NavGroup[] }
 > = {
   renter: {
-    roleLabel: "Renter & Seeker",
+    roleLabel: "renterSeeker",
     roleIcon: IconCompass,
     defaultGroups: [
       {
-        title: "Activity & Orders",
+        title: "activityOrders",
         items: [
-          { href: "/renter-dashboard", label: "Overview & Bookings", icon: IconDashboard },
-          { href: "/bookings", label: "My Escrow Bookings", icon: IconCreditCard },
-          { href: "/favorites", label: "Saved Properties", icon: IconBuilding },
-          { href: "/saved-searches", label: "Search Alerts", icon: IconCompass },
+          { href: "/renter-dashboard", label: "overviewBookings", icon: IconDashboard },
+          { href: "/bookings", label: "myEscrowBookings", icon: IconCreditCard },
+          { href: "/favorites", label: "savedProperties", icon: IconBuilding },
+          { href: "/saved-searches", label: "searchAlerts", icon: IconCompass },
         ],
       },
       {
-        title: "Account & Trust",
+        title: "accountTrust",
         items: [
-          { href: "/kyc", label: "Identity Verification (KYC)", icon: IconShield },
-          { href: "/wallet", label: "In-App Wallet", icon: IconCreditCard },
-          { href: "/ratings", label: "My Ratings & Reviews", icon: IconStar },
-          { href: "/account", label: "Profile & Settings", icon: IconUser },
+          { href: "/kyc", label: "identityVerificationKyc", icon: IconShield },
+          { href: "/wallet", label: "inAppWallet", icon: IconCreditCard },
+          { href: "/ratings", label: "myRatingsReviews", icon: IconStar },
+          { href: "/account", label: "profileSettings", icon: IconUser },
         ],
       },
       {
-        title: "Explore",
+        title: "explore",
         items: [
-          { href: "/search", label: "Browse Rentals & Sales", icon: IconBuilding },
-          { href: "/student-hostels", label: "Student Accommodations", icon: IconGraduationCap },
+          { href: "/search", label: "browseRentalsSales", icon: IconBuilding },
+          { href: "/student-hostels", label: "studentAccommodations", icon: IconGraduationCap },
         ],
       },
     ],
   },
   landlord: {
-    roleLabel: "Landlord & Owner",
+    roleLabel: "landlordOwner",
     roleIcon: IconBuilding,
     defaultGroups: [
       {
-        title: "Portfolio Management",
+        title: "portfolioManagement",
         items: [
-          { href: "/landlord-portfolio", label: "Portfolio Analytics", icon: IconDashboard },
-          { href: "/property-management", label: "Leases & Tenants", icon: IconBuilding },
-          { href: "/list-property", label: "Add New Property", icon: IconBuilding },
+          { href: "/landlord-portfolio", label: "portfolioAnalytics", icon: IconDashboard },
+          { href: "/my-listings", label: "myProperties", icon: IconBuilding },
+          { href: "/property-management", label: "leasesTenants", icon: IconBuilding },
+          { href: "/list-property", label: "addNewProperty", icon: IconBuilding },
         ],
       },
       {
-        title: "Financials & Account",
+        title: "financialsAccount",
         items: [
-          { href: "/wallet", label: "Wallet & MoMo Payouts", icon: IconCreditCard },
-          { href: "/bookings", label: "Escrow Transactions", icon: IconFileText },
-          { href: "/kyc", label: "KYC & Verification", icon: IconShield },
-          { href: "/ratings", label: "Reviews & Reputation", icon: IconStar },
-          { href: "/account", label: "My Profile & Settings", icon: IconUser },
+          { href: "/wallet", label: "walletMomoPayouts", icon: IconCreditCard },
+          { href: "/bookings", label: "escrowTransactions", icon: IconFileText },
+          { href: "/kyc", label: "kycVerification", icon: IconShield },
+          { href: "/ratings", label: "reviewsReputation", icon: IconStar },
+          { href: "/account", label: "myProfileSettings", icon: IconUser },
         ],
       },
       {
-        title: "Specialized Properties",
+        title: "specializedProperties",
         items: [
-          { href: "/host-dashboard", label: "Guest House Hub", icon: IconBuilding },
-          { href: "/hotel-dashboard", label: "Hotel Dashboard", icon: IconBuilding },
-          { href: "/venue-dashboard", label: "Event Venues Hub", icon: IconBuilding },
+          { href: "/host-dashboard", label: "guestHouseHub", icon: IconBuilding },
+          { href: "/hotel-dashboard", label: "hotelDashboard", icon: IconBuilding },
+          { href: "/venue-dashboard", label: "eventVenuesHub", icon: IconBuilding },
         ],
       },
     ],
   },
   agent: {
-    roleLabel: "Agent & Broker",
+    roleLabel: "agentBroker",
     roleIcon: IconBriefcase,
     defaultGroups: [
       {
-        title: "Deal Pipeline",
+        title: "dealPipeline",
         items: [
-          { href: "/dashboard", label: "Agent Performance", icon: IconDashboard },
-          { href: "/agency-dashboard", label: "Agency Team Hub", icon: IconBriefcase },
-          { href: "/property-management", label: "Leases & Agreements", icon: IconBuilding },
+          { href: "/dashboard", label: "agentPerformance", icon: IconDashboard },
+          { href: "/my-listings", label: "myProperties", icon: IconBuilding },
+          { href: "/agency-dashboard", label: "agencyTeamHub", icon: IconBriefcase },
+          { href: "/property-management", label: "leasesAgreements", icon: IconBuilding },
         ],
       },
       {
-        title: "Earnings & Verification",
+        title: "earningsVerification",
         items: [
-          { href: "/wallet", label: "Commission Wallet & Payouts", icon: IconCreditCard },
-          { href: "/kyc", label: "Agent License & KYC", icon: IconShield },
-          { href: "/ratings", label: "Client Testimonials & Rating", icon: IconStar },
-          { href: "/account", label: "Profile & Settings", icon: IconUser },
+          { href: "/wallet", label: "commissionWalletPayouts", icon: IconCreditCard },
+          { href: "/kyc", label: "agentLicenseKyc", icon: IconShield },
+          { href: "/ratings", label: "clientTestimonialsRating", icon: IconStar },
+          { href: "/account", label: "profileSettings", icon: IconUser },
         ],
       },
       {
-        title: "Client Network",
+        title: "clientNetwork",
         items: [
-          { href: "/agents", label: "Agent Directory", icon: IconBriefcase },
-          { href: "/list-property", label: "List For Client", icon: IconBuilding },
+          { href: "/agents", label: "agentDirectory", icon: IconBriefcase },
+          { href: "/list-property", label: "listForClient", icon: IconBuilding },
         ],
       },
     ],
   },
   student: {
-    roleLabel: "Student Resident",
+    roleLabel: "studentResident",
     roleIcon: IconGraduationCap,
     defaultGroups: [
       {
-        title: "Housing Hub",
+        title: "housingHub",
         items: [
-          { href: "/student-dashboard", label: "My Hostel & Room", icon: IconDashboard },
-          { href: "/student-hostels", label: "Browse Hostels", icon: IconGraduationCap },
-          { href: "/bookings", label: "Escrow Receipts", icon: IconCreditCard },
+          { href: "/student-dashboard", label: "myHostelRoom", icon: IconDashboard },
+          { href: "/student-hostels", label: "browseHostels", icon: IconGraduationCap },
+          { href: "/bookings", label: "escrowReceipts", icon: IconCreditCard },
+          { href: "/wallet", label: "inAppWallet", icon: IconCreditCard },
+          { href: "/favorites", label: "savedProperties", icon: IconBuilding },
         ],
       },
       {
-        title: "My Account & Trust",
+        title: "myAccountTrust",
         items: [
-          { href: "/kyc", label: "Student Verification (KYC)", icon: IconShield },
-          { href: "/ratings", label: "My Reviews", icon: IconStar },
-          { href: "/account", label: "Profile & Settings", icon: IconUser },
+          { href: "/kyc", label: "studentVerificationKyc", icon: IconShield },
+          { href: "/ratings", label: "myReviews", icon: IconStar },
+          { href: "/account", label: "profileSettings", icon: IconUser },
         ],
       },
     ],
   },
   driver: {
-    roleLabel: "OaziGo Driver",
+    roleLabel: "oazigoDriver",
     roleIcon: NavCarIcon,
     defaultGroups: [
       {
-        title: "Ride Ops",
+        title: "rideOps",
         items: [
-          { href: "/driver-dashboard", label: "Driver Control Hub", icon: IconDashboard },
-          { href: "/oazigo", label: "Live Ride Queue", icon: NavCarIcon },
+          { href: "/driver-dashboard", label: "driverControlHub", icon: IconDashboard },
+          { href: "/oazigo", label: "liveRideQueue", icon: NavCarIcon },
+          { href: "/bookings", label: "rideEscrowBookings", icon: IconFileText },
         ],
       },
       {
-        title: "Earnings & Trust",
+        title: "earningsTrust",
         items: [
-          { href: "/wallet", label: "Wallet & MoMo Payouts", icon: IconCreditCard },
-          { href: "/kyc", label: "Driver Identity & License", icon: IconShield },
-          { href: "/ratings", label: "Driver Rating & Reviews", icon: IconStar },
-          { href: "/account", label: "Profile & Settings", icon: IconUser },
+          { href: "/wallet", label: "walletMomoPayouts", icon: IconCreditCard },
+          { href: "/kyc", label: "driverIdentityLicense", icon: IconShield },
+          { href: "/ratings", label: "driverRatingReviews", icon: IconStar },
+          { href: "/account", label: "profileSettings", icon: IconUser },
         ],
       },
     ],
   },
   technician: {
-    roleLabel: "Taskln Technician",
+    roleLabel: "tasklnTechnician",
     roleIcon: IconWrench,
     defaultGroups: [
       {
-        title: "Service Operations",
+        title: "serviceOperations",
         items: [
-          { href: "/technician-dashboard", label: "Earnings & Performance", icon: IconDashboard },
-          { href: "/taskln-service", label: "Accept Service Jobs", icon: IconWrench },
+          { href: "/technician-dashboard", label: "earningsPerformance", icon: IconDashboard },
+          { href: "/taskln-service", label: "acceptServiceJobs", icon: IconWrench },
+          { href: "/bookings", label: "serviceBookings", icon: IconFileText },
         ],
       },
       {
-        title: "Finances & Verification",
+        title: "financesVerification",
         items: [
-          { href: "/wallet", label: "Wallet & MoMo Payouts", icon: IconCreditCard },
-          { href: "/kyc", label: "Artisan Verification (KYC)", icon: IconShield },
-          { href: "/ratings", label: "Technician Ratings", icon: IconStar },
-          { href: "/account", label: "Profile & Settings", icon: IconUser },
+          { href: "/wallet", label: "walletMomoPayouts", icon: IconCreditCard },
+          { href: "/kyc", label: "artisanVerificationKyc", icon: IconShield },
+          { href: "/ratings", label: "technicianRatings", icon: IconStar },
+          { href: "/account", label: "profileSettings", icon: IconUser },
         ],
       },
     ],
   },
 };
 
+// Every role can buy and sell on the marketplace, so this group is appended to all dashboards.
+const MARKETPLACE_GROUP: NavGroup = {
+  title: "marketplace",
+  items: MARKETPLACE_NAV_ITEMS,
+};
+
+const INBOX_GROUP: NavGroup = {
+  title: "inbox",
+  items: [
+    { href: "/messages", label: "messages", icon: IconMessageCircle },
+    { href: "/notifications", label: "notifications", icon: IconBell },
+  ],
+};
+
+// Hotels, guest houses and venues can be owned by any account, not only landlords.
+const HOSPITALITY_GROUP: NavGroup = {
+  title: "hospitalityHubs",
+  items: [
+    { href: "/host-dashboard", label: "guestHouseHub", icon: IconBuilding },
+    { href: "/hotel-dashboard", label: "hotelDashboard", icon: IconBuilding },
+    { href: "/venue-dashboard", label: "eventVenuesHub", icon: IconBuilding },
+  ],
+};
+
 const ALL_ROLES_SHORTCUTS = [
-  { role: "renter", label: "Renter Hub", href: "/renter-dashboard", icon: IconCompass },
-  { role: "landlord", label: "Landlord", href: "/landlord-portfolio", icon: IconBuilding },
-  { role: "agent", label: "Agent", href: "/dashboard", icon: IconBriefcase },
-  { role: "student", label: "Student", href: "/student-dashboard", icon: IconGraduationCap },
-  { role: "driver", label: "OaziGo", href: "/driver-dashboard", icon: NavCarIcon },
-  { role: "technician", label: "Taskln", href: "/technician-dashboard", icon: IconWrench },
+  { role: "renter", label: "renterHub", href: "/renter-dashboard", icon: IconCompass },
+  { role: "landlord", label: "landlord", href: "/landlord-portfolio", icon: IconBuilding },
+  { role: "agent", label: "agent", href: "/dashboard", icon: IconBriefcase },
+  { role: "agency", label: "agency", href: "/agency-dashboard", icon: IconBriefcase },
+  { role: "student", label: "student", href: "/student-dashboard", icon: IconGraduationCap },
+  { role: "driver", label: "oazigo", href: "/driver-dashboard", icon: NavCarIcon },
+  { role: "technician", label: "taskln", href: "/technician-dashboard", icon: IconWrench },
 ] as const;
 
 export default function DashboardLayout({
@@ -223,11 +260,39 @@ export default function DashboardLayout({
   badge,
   action,
   children,
-  navGroups,
 }: DashboardLayoutProps) {
+  const t = useTranslations("DashboardNav");
   const roleConfig = ROLE_NAV[currentRole];
   const RoleIcon = roleConfig.roleIcon;
-  const groupsToRender = navGroups || roleConfig.defaultGroups;
+  const baseGroups = roleConfig.defaultGroups;
+  const hasHospitality = baseGroups.some((g) => g.items.some((i) => i.href === "/hotel-dashboard"));
+  const groupsToRender = [
+    ...baseGroups,
+    ...(hasHospitality ? [] : [HOSPITALITY_GROUP]),
+    MARKETPLACE_GROUP,
+    INBOX_GROUP,
+  ];
+  const [kycState, setKycState] = useState<"unknown" | "missing" | "pending" | "ok">("unknown");
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem("access_token");
+    if (!token) return;
+    let stale = false;
+    getMyKycStatus(token)
+      .then((kyc) => {
+        if (stale) return;
+        setKycState(kyc === null ? "missing" : kyc.kyc_status === "VERIFIED" ? "ok" : "pending");
+      })
+      .catch(() => {});
+    getMyProfile(token)
+      .then((p) => { if (!stale) setProfile(p); })
+      .catch(() => {});
+    return () => { stale = true; };
+  }, []);
+
+  const held = heldRoles(profile);
+  const personaShortcuts = ALL_ROLES_SHORTCUTS.filter((item) => item.role === currentRole || held.includes(item.role));
 
   const sidebar = (
     <div className="flex flex-col gap-4">
@@ -237,8 +302,8 @@ export default function DashboardLayout({
             <RoleIcon size={20} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-black tracking-tight text-white truncate">{roleConfig.roleLabel}</p>
-            <p className="text-xs text-slate-400 truncate mt-0.5">Verified Workspace</p>
+            <p className="text-sm font-black tracking-tight text-white truncate">{t(roleConfig.roleLabel)}</p>
+            <p className="text-xs text-slate-400 truncate mt-0.5">{t("verifiedWorkspace")}</p>
           </div>
         </div>
       </div>
@@ -247,8 +312,16 @@ export default function DashboardLayout({
         {groupsToRender.map((group) => (
           <div key={group.title} className="space-y-1">
             <div className="px-3 py-1">
-              <span className="text-xs font-extrabold uppercase tracking-widest text-slate-500">{group.title}</span>
+              <span className="text-xs font-extrabold uppercase tracking-widest text-slate-500">              {t(group.title)}</span>
             </div>
+            {group === MARKETPLACE_GROUP && (kycState === "missing" || kycState === "pending") && (
+              <Link
+                href="/kyc"
+                className="mx-1 block rounded-xl border border-amber-800/80 bg-amber-950/60 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-950"
+              >
+                              {kycState === "missing" ? t("kycMissingNotice") : t("kycPendingNotice")}
+              </Link>
+            )}
             <div className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon || IconDashboard;
@@ -274,7 +347,7 @@ export default function DashboardLayout({
                     >
                       {iconSrc ? <NavIconImage src={iconSrc} size={32} /> : <Icon size={32} />}
                     </div>
-                    <span className="flex-1 truncate tracking-tight">{item.label}</span>
+                    <span className="flex-1 truncate tracking-tight">{t(item.label)}</span>
                     {item.badge !== undefined && (
                       <span
                         className={`text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ${
@@ -298,10 +371,10 @@ export default function DashboardLayout({
 
       <div className="pt-2 border-t border-slate-800 flex flex-col gap-2">
         <div className="px-3 pt-1">
-          <span className="text-xs font-extrabold uppercase tracking-widest text-slate-500">Switch Persona Hub</span>
+          <span className="text-xs font-extrabold uppercase tracking-widest text-slate-500">{t("switchPersona")}</span>
         </div>
         <div className="grid grid-cols-2 gap-1 px-1">
-          {ALL_ROLES_SHORTCUTS.map((item) => {
+          {personaShortcuts.map((item) => {
             const Icon = item.icon;
             const isCurrentRole = item.role === currentRole;
             return (
@@ -313,11 +386,12 @@ export default function DashboardLayout({
                 }`}
               >
                 <Icon size={13} className="shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{t(item.label)}</span>
               </Link>
             );
           })}
         </div>
+        {profile && <AddRolePanel held={held} onAdded={setProfile} />}
       </div>
     </div>
   );
@@ -331,7 +405,7 @@ export default function DashboardLayout({
               <div className="flex items-center gap-2.5 mb-1">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-200">
                   <RoleIcon size={12} className="text-amber-700" />
-                  <span>{roleConfig.roleLabel}</span>
+                  <span>{t(roleConfig.roleLabel)}</span>
                 </span>
                 {badge && (
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-800">{badge}</span>

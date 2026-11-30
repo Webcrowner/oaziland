@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 import { getTrainer, type TrainerPage } from "@/lib/api";
 import StarRating from "@/components/StarRating";
+import SharePageButton from "@/components/SharePageButton";
 import TrainingCatalog from "@/components/TrainingCatalog";
 
 type Params = Promise<{ locale: string; id: string }>;
@@ -45,6 +46,9 @@ export default async function TrainerProfilePage({ params }: { params: Params })
             <p className="text-xs font-bold uppercase tracking-widest text-amber-300">{t("trainer")}</p>
             <h1 className="mt-1 font-[family-name:var(--font-display)] text-3xl font-bold md:text-4xl">{trainer.name}</h1>
             {trainer.headline && <p className="mt-2 text-slate-200">{trainer.headline}</p>}
+            <div className="mt-3">
+              <SharePageButton path={`/trainers/${id}`} title={trainer.name} />
+            </div>
             <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-3 text-sm">
               <div>
                 <dt className="text-slate-400">{t("courses")}</dt>

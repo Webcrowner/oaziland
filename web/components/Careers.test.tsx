@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import JobApplyButton from "./JobApplyButton";
 import JobPostForm from "./JobPostForm";
 import JobPostingManagement from "./JobPostingManagement";
+import JobFeaturePanel from "./JobFeaturePanel";
 import CareersBoard from "./CareersBoard";
 import { notificationHref } from "@/lib/notificationLinks";
 import { renderWithIntl } from "./oazigo/test-utils";
@@ -175,9 +176,92 @@ describe("careers client components", () => {
     expect((sentForm.get("cv_file") as File).name).toBe("Candidate_CV.pdf");
   });
 
+  it("lets a job seeker apply with their saved profile instead of a CV", async () => {
+    const fetchMock = stubApi({
+      "GET /api/my-job-applications/": { body: { count: 0, results: [] } },
+      "GET /api/my-applicant-profile/": { body: { headline: "Hotel receptionist", summary: "", skills: [], years_experience: 5, education: "", experience: "", languages: "" } },
+      "POST /api/jobs/job-p/apply/": { status: 201, body: { id: "app-p" } },
+    });
+    renderWithIntl(<JobApplyButton jobId="job-p" applyLabel="Apply" />);
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    const box = await screen.findByRole("checkbox", { name: /Apply with my profile/ });
+    expect(box).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Submit Application" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Application submitted!");
+    const call = fetchMock.mock.calls.find(([u]) => String(u).includes("/apply/"))!;
+    expect(JSON.parse(String(call[1]?.body)).use_profile).toBe(true);
+  });
+
+  it("lets the poster pay to feature a job from the wallet", async () => {
+    const fetchMock = stubApi({
+      "GET /api/job-feature-options/": { body: { options: [{ duration_unit: "DAILY", unit_price_xaf: "300.00", max_quantity: 30 }] } },
+      "POST /api/jobs/job-f/feature/": { body: { id: "job-f", featured_until: "2026-12-01T10:00:00Z", price_xaf: "2100.00" } },
+    });
+    const onFeatured = vi.fn();
+    renderWithIntl(<JobFeaturePanel jobId="job-f" onFeatured={onFeatured} onClose={() => undefined} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Feature for 2,100 XAF/ }));
+
+    expect(await screen.findByText(/Featured until/)).toBeInTheDocument();
+    expect(onFeatured).toHaveBeenCalledWith("2026-12-01T10:00:00Z");
+    const call = fetchMock.mock.calls.find(([u]) => String(u).includes("/feature/"))!;
+    expect(JSON.parse(String(call[1]?.body))).toMatchObject({ duration_unit: "DAILY", quantity: 7, pay_with: "WALLET" });
+  });
+
+  it("asks the applicant the screening questions and sends the answers", async () => {
+    const fetchMock = stubApi({
+      "GET /api/my-job-applications/": { body: { count: 0, results: [] } },
+      "POST /api/jobs/job-q/apply/": { status: 201, body: { id: "app-q" } },
+    });
+    renderWithIntl(
+      <JobApplyButton
+        jobId="job-q"
+        applyLabel="Apply"
+        questions={[
+          { id: "q1", text: "Can you work nights?", kind: "YES_NO", required: true },
+          { id: "q2", text: "Why us?", kind: "TEXT", required: false },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit Application" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Can you work nights?");
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/apply/"))).toBe(false);
+
+    fireEvent.click(screen.getByLabelText("Yes"));
+    fireEvent.click(screen.getByRole("button", { name: "Submit Application" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Application submitted!");
+    const call = fetchMock.mock.calls.find(([u]) => String(u).includes("/apply/"))!;
+    expect(JSON.parse(String(call[1]?.body)).screening_answers).toEqual({ q1: "yes" });
+  });
+
+  it("shows the poster each applicant's screening answers and the job's performance", async () => {
+    stubApi({
+      "GET /api/jobs/job-s/": { body: { id: "job-s", view_count: 40, application_count: 4, screening_questions: [] } },
+      "GET /api/jobs/job-s/applications/?ordering=best": {
+        body: [
+          {
+            id: "app-s", job_posting: "job-s", job_title: "Cook", applicant: "u-s", applicant_name: "Lina Ndi", cover_message: "",
+            screening_answers: [{ question_id: "q1", question: "Night shifts?", kind: "YES_NO", answer: "no", meets_ideal: false }],
+            screening_passed: false, meets_experience: false, status: "SUBMITTED", applied_at: "2026-11-17T10:00:00Z",
+          },
+        ],
+      },
+    });
+    renderWithIntl(<JobPostingManagement jobId="job-s" postedBy="poster-1" isOwner />);
+
+    expect(await screen.findByText(/40 views · 4 applications · 10% of viewers applied/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Manage applications" }));
+    expect(await screen.findByText("Lina Ndi")).toBeInTheDocument();
+    expect(screen.getByText("Night shifts?")).toBeInTheDocument();
+    expect(screen.getByText(/Below the minimum experience/)).toBeInTheDocument();
+  });
+
   it("shows applicant CV download, experience, and verified Oaziland certificates to the employer", async () => {
     stubApi({
-      "GET /api/jobs/job-9/applications/": {
+      "GET /api/jobs/job-9/applications/?ordering=best": {
         body: [
           {
             id: "app-9",

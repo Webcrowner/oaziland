@@ -161,11 +161,12 @@ def get_host_dashboard_summary(host):
     """Real aggregation across every guest house a host owns —
     following the same pattern as get_landlord_portfolio_summary() and
     get_hostel_occupancy_summary()."""
+    from django.db.models import Q
     from property.models import GuestHouseLodge
     from .models import ChannelBlockedDate, HousekeepingTask, HousekeepingTaskStatus
     from oaziland.analytics import compute_period_over_period
 
-    guest_houses = GuestHouseLodge.objects.filter(owner=host)
+    guest_houses = GuestHouseLodge.objects.filter(Q(owner=host) | Q(listed_by=host))
     blocked_dates = ChannelBlockedDate.objects.filter(guest_house__in=guest_houses)
     blocked_nights = blocked_dates.count()
     pending_housekeeping = HousekeepingTask.objects.filter(

@@ -4,7 +4,9 @@ import * as ImagePicker from "expo-image-picker";
 import * as SecureStore from "expo-secure-store";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
-import { createPost, CreatePostError, uploadMediaFile } from "../lib/api";
+import { createPost, CreatePostError } from "../lib/api";
+import { useMediaUpload } from "../lib/useMediaUpload";
+import UploadProgress from "../components/UploadProgress";
 import { MAX_VIDEO_CAPTION, videoDraftError, videoPostPayload } from "../lib/videos";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../i18n/messages";
@@ -22,6 +24,8 @@ export default function CreateVideoScreen({ route, navigation }: Props) {
   const [status, setStatus] = useState<Status>("idle");
   const [serverMessage, setServerMessage] = useState("");
   const [draftError, setDraftError] = useState<MessageKey | null>(null);
+  const [uploadError, setUploadError] = useState("");
+  const { upload, cancel, progress } = useMediaUpload(setUploadError);
 
   useEffect(() => {
     if (status !== "posted") return;
@@ -40,14 +44,14 @@ export default function CreateVideoScreen({ route, navigation }: Props) {
     const asset = result.assets[0];
     setStatus("uploading");
     setDraftError(null);
-    try {
-      const uploaded = await uploadMediaFile(asset.uri, asset.mimeType || "video/mp4", "videos");
-      if (uploaded.media_type !== "VIDEO") throw new Error("not a video");
-      setVideoUrl(uploaded.url);
-      setStatus("idle");
-    } catch {
-      setStatus("uploadFailed");
+    const uploaded = await upload({ ...asset, mimeType: asset.mimeType || "video/mp4" }, "videos");
+    setStatus("idle");
+    if (!uploaded) return;
+    if (uploaded.media_type !== "VIDEO") {
+      setUploadError(t("videos.create.uploadFailed"));
+      return;
     }
+    setVideoUrl(uploaded.url);
   }
 
   async function handlePublish() {
@@ -88,9 +92,13 @@ export default function CreateVideoScreen({ route, navigation }: Props) {
       <View style={styles.picker}>
         <Text style={styles.pickerIcon}>🎬</Text>
         {videoUrl && <Text style={styles.ready}>✓ {t("videos.create.ready")}</Text>}
-        <TouchableOpacity style={styles.pickButton} onPress={handlePick} disabled={busy}>
-          {status === "uploading" ? <ActivityIndicator color="#fff" /> : <Text style={styles.pickButtonText}>{videoUrl ? t("videos.create.change") : t("videos.create.choose")}</Text>}
-        </TouchableOpacity>
+        {progress ? (
+          <View style={styles.progressWrap}><UploadProgress progress={progress} onCancel={cancel} /></View>
+        ) : (
+          <TouchableOpacity style={styles.pickButton} onPress={handlePick} disabled={busy}>
+            <Text style={styles.pickButtonText}>{videoUrl ? t("videos.create.change") : t("videos.create.choose")}</Text>
+          </TouchableOpacity>
+        )}
         <Text style={styles.hint}>{status === "uploading" ? t("videos.create.uploading") : t("videos.create.hint")}</Text>
       </View>
 
@@ -104,7 +112,7 @@ export default function CreateVideoScreen({ route, navigation }: Props) {
       {linkedListingId && <Text style={styles.linked}>{t("videos.create.linked")}</Text>}
 
       {draftError && <Text style={styles.error}>{t(draftError)}</Text>}
-      {status === "uploadFailed" && <Text style={styles.error}>{t("videos.create.uploadFailed")}</Text>}
+      {uploadError ? <Text style={styles.error}>{uploadError}</Text> : null}
       {status === "blocked" && <Text style={styles.error}>{t("videos.create.blocked")}</Text>}
       {status === "invalid" && <Text style={styles.error}>{serverMessage || t("videos.create.failed")}</Text>}
       {status === "failed" && <Text style={styles.error}>{t("videos.create.failed")}</Text>}
@@ -128,6 +136,7 @@ const styles = StyleSheet.create({
   pickButton: { backgroundColor: "#1B2A4A", borderRadius: 24, paddingHorizontal: 22, paddingVertical: 11, minWidth: 160, alignItems: "center" },
   pickButtonText: { color: "#fff", fontWeight: "700" },
   hint: { color: "#64748B", fontSize: 12 },
+  progressWrap: { alignSelf: "stretch" },
   input: { borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 8, padding: 12, marginBottom: 14, fontSize: 14 },
   textArea: { height: 100, textAlignVertical: "top", marginBottom: 2 },
   counter: { fontSize: 11, color: "#9CA3AF", textAlign: "right", marginBottom: 12 },

@@ -9,6 +9,7 @@ import { useMarketplaceFeed } from "@/lib/useMarketplaceListings";
 import MarketplaceListingCard from "@/components/MarketplaceListingCard";
 import LoadMoreButton from "@/components/LoadMoreButton";
 import CartLink from "@/components/CartLink";
+import SharePageButton from "@/components/SharePageButton";
 import EmptyState from "@/components/ui/EmptyState";
 import Button from "@/components/ui/Button";
 
@@ -151,6 +152,7 @@ export default function ShopStorefrontPage() {
               <Link href={`/user/${shop.user_id}`} className="mt-1 inline-flex min-h-10 items-center text-xs text-slate-500 underline">{t("profileLink")}</Link>
             </div>
             <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+              <SharePageButton path={`/marketplace/shop/${shop.user_id}`} title={shop.name} />
               {shop.is_owner ? (
                 <Button href="/marketplace/shop-settings" variant="secondary">{t("editShop")}</Button>
               ) : (

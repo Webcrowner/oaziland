@@ -9,6 +9,7 @@ import { useMarketplaceFeed } from "../lib/useMarketplaceFeed";
 import { memberSinceLabel, replyTimeLabel } from "../lib/sellerTrust";
 import MarketplaceListingCard from "../components/MarketplaceListingCard";
 import LoadMoreButton from "../components/LoadMoreButton";
+import ShareLinkModal from "../components/ShareLinkModal";
 import { useI18n } from "../i18n";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MarketplaceShop">;
@@ -40,6 +41,7 @@ export default function MarketplaceShopScreen({ route, navigation }: Props) {
   const [tab, setTab] = useState<Tab>("listings");
   const [followBusy, setFollowBusy] = useState(false);
   const [followError, setFollowError] = useState("");
+  const [shareOpen, setShareOpen] = useState(false);
 
   const load = useCallback(() => {
     getMarketplaceShop(userId)
@@ -111,6 +113,10 @@ export default function MarketplaceShopScreen({ route, navigation }: Props) {
             {followBusy ? <ActivityIndicator color="#1B2A4A" /> : <Text style={[styles.followText, shop.is_following && styles.followingText]}>{shop.is_following ? t("mkt.shop.unfollow") : t("mkt.shop.follow")}</Text>}
           </TouchableOpacity>
         )}
+        <TouchableOpacity style={[styles.secondary, { marginTop: 8 }]} onPress={() => setShareOpen(true)}>
+          <Text style={styles.secondaryText}>{t("share.button")}</Text>
+        </TouchableOpacity>
+        <ShareLinkModal visible={shareOpen} onClose={() => setShareOpen(false)} webPath={`/marketplace/shop/${shop.user_id}`} title={shop.name || seller.name} />
         {followError ? <Text style={styles.error}>{followError}</Text> : null}
       </View>
 

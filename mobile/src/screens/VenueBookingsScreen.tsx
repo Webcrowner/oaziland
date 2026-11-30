@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { View, Text, TextInput, StyleSheet, ActivityIndicator, FlatList, TouchableOpacity, Alert } from "react-native";
+import PhoneInput from "../components/PhoneInput";
 import {
   eventBookingAction, getEventBooking, listEventBookings, payEventBooking,
   type EventBookingActionName, type EventBookingItem,
@@ -170,7 +171,7 @@ export default function VenueBookingsScreen() {
 
                 {isPaying ? (
                   <View style={styles.payRow}>
-                    <TextInput style={styles.input} placeholder="Mobile money phone number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+                    <PhoneInput style={styles.input} accessibilityLabel="Mobile money phone number" value={phone} onChangeText={setPhone} />
                     <TouchableOpacity style={[styles.primary, !phone.trim() && styles.disabled]} disabled={!phone.trim()} onPress={startPayment}>
                       <Text style={styles.primaryText}>Pay {xaf(paying.part === "deposit" ? b.deposit_amount_xaf : b.balance_amount_xaf)}</Text>
                     </TouchableOpacity>

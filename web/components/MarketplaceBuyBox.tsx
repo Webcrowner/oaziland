@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -359,12 +360,10 @@ export default function MarketplaceBuyBox({
             </>
           )}
           <div className="relative">
-            <input
-              type="tel"
+            <PhoneInput
               required
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder={t("phonePlaceholder")}
+              onChange={setPhone}
               aria-label={t("phonePlaceholder")}
               className="w-full border rounded-lg pl-3 pr-14 py-2 text-sm"
             />

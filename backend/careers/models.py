@@ -49,6 +49,29 @@ class WorkplaceType(models.TextChoices):
     REMOTE = "REMOTE", "Remote"
 
 
+class SeniorityLevel(models.TextChoices):
+    ENTRY = "ENTRY", "Entry level"
+    MID = "MID", "Mid level"
+    SENIOR = "SENIOR", "Senior"
+    MANAGER = "MANAGER", "Manager / Director"
+
+
+class EmployerProfile(models.Model):
+    """The company behind a poster's jobs: one per user, shown on every job they post so employers build a
+    recognisable brand instead of repeating a name on each posting."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="employer_profile")
+    name = models.CharField(max_length=150)
+    logo = models.ImageField(upload_to="employer_logos/", blank=True)
+    about = models.TextField(blank=True, max_length=2000)
+    website = models.URLField(blank=True)
+    industry = models.CharField(max_length=100, blank=True)
+    size = models.CharField(max_length=30, blank=True)  # e.g. "11-50"
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "employer_profiles"
+
+
 class JobPosting(models.Model):
     """Postable by Owners/Agencies/Institutions — deliberately just a
     plain User FK (posted_by) rather than a new polymorphic role, since
@@ -62,17 +85,91 @@ class JobPosting(models.Model):
     role_category = models.CharField(max_length=20, choices=JobRoleCategory.choices)
     employment_type = models.CharField(max_length=15, choices=EmploymentType.choices, default=EmploymentType.FULL_TIME)
     workplace_type = models.CharField(max_length=12, choices=WorkplaceType.choices, default=WorkplaceType.ON_SITE)
+    seniority_level = models.CharField(max_length=10, choices=SeniorityLevel.choices, blank=True)
     description = models.TextField()
+    requirements = models.TextField(blank=True)
+    benefits = models.TextField(blank=True)
+    skills = models.JSONField(default=list, blank=True)  # short tags, validated by the serializer
+    min_experience_years = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MaxValueValidator(60)])
     quarter = models.ForeignKey("geo.Quarter", on_delete=models.SET_NULL, null=True, blank=True)
     salary_min_xaf = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     salary_max_xaf = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     status = models.CharField(max_length=10, choices=JobPostingStatus.choices, default=JobPostingStatus.OPEN)
     posted_at = models.DateTimeField(auto_now_add=True)
     closes_at = models.DateTimeField(null=True, blank=True)
+    cover_image = models.ImageField(upload_to="job_covers/", blank=True)
+    featured_until = models.DateTimeField(null=True, blank=True)  # a paid boost: shown first, with a badge (careers/boosts.py)
+    view_count = models.PositiveIntegerField(default=0)
 
     class Meta:
         db_table = "job_postings"
         indexes = [models.Index(fields=["status", "role_category"])]
+
+
+@receiver(post_delete, sender=JobPosting)
+def _delete_posting_cover_file(sender, instance: JobPosting, **kwargs):
+    if instance.cover_image:
+        instance.cover_image.delete(save=False)
+
+
+@receiver(post_delete, sender=EmployerProfile)
+def _delete_employer_logo_file(sender, instance: EmployerProfile, **kwargs):
+    if instance.logo:
+        instance.logo.delete(save=False)
+
+
+class ScreeningQuestionKind(models.TextChoices):
+    YES_NO = "YES_NO", "Yes / No"
+    TEXT = "TEXT", "Short answer"
+
+
+class JobScreeningQuestion(models.Model):
+    """A question the poster asks every applicant. For YES_NO, `ideal_answer` ("yes"/"no") marks the answer the poster
+    is looking for, so applicants who gave another answer can be filtered out or ranked lower."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    job_posting = models.ForeignKey(JobPosting, on_delete=models.CASCADE, related_name="screening_questions")
+    text = models.CharField(max_length=300)
+    kind = models.CharField(max_length=7, choices=ScreeningQuestionKind.choices, default=ScreeningQuestionKind.YES_NO)
+    required = models.BooleanField(default=True)
+    ideal_answer = models.CharField(max_length=3, blank=True)
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = "job_screening_questions"
+        ordering = ["position", "id"]
+
+
+class ApplicantProfile(models.Model):
+    """A job seeker's reusable profile. Applying "with my profile" copies it onto the application, so a poster can
+    judge candidates without a PDF CV and later edits don't rewrite what was sent."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="applicant_profile")
+    headline = models.CharField(max_length=150)
+    summary = models.TextField(blank=True, max_length=2000)
+    skills = models.JSONField(default=list, blank=True)
+    years_experience = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MaxValueValidator(60)])
+    education = models.TextField(blank=True, max_length=1500)
+    experience = models.TextField(blank=True, max_length=3000)
+    languages = models.CharField(max_length=150, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "applicant_profiles"
+
+
+class JobAlert(models.Model):
+    """A saved search: the owner is notified when a newly posted job matches every filter that is set."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="job_alerts")
+    q = models.CharField(max_length=100, blank=True)
+    role_category = models.CharField(max_length=20, choices=JobRoleCategory.choices, blank=True)
+    employment_type = models.CharField(max_length=15, choices=EmploymentType.choices, blank=True)
+    workplace_type = models.CharField(max_length=12, choices=WorkplaceType.choices, blank=True)
+    quarter = models.ForeignKey("geo.Quarter", on_delete=models.CASCADE, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "job_alerts"
+        ordering = ["-created_at"]
 
 
 class JobApplicationStatus(models.TextChoices):
@@ -91,6 +188,8 @@ class JobApplication(models.Model):
     cv_file = models.FileField(upload_to="job_cvs/", blank=True, storage=private_storage)
     cv_filename = models.CharField(max_length=255, blank=True)
     years_experience = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MaxValueValidator(60)])
+    screening_answers = models.JSONField(default=list, blank=True)  # [{question_id, question, kind, answer, meets_ideal}]
+    profile_snapshot = models.JSONField(default=dict, blank=True)  # the applicant's profile as it was when they applied
     status = models.CharField(max_length=15, choices=JobApplicationStatus.choices, default=JobApplicationStatus.SUBMITTED)
     applied_at = models.DateTimeField(auto_now_add=True)
 

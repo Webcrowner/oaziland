@@ -5,11 +5,13 @@ import NetInfo from "@react-native-community/netinfo";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import {
-  createHouse, createListing, listQuarters, uploadMediaFile, addListingPhoto,
+  createHouse, createListing, listQuarters, addListingPhoto,
   setPropertyAmenities, setPropertyHouseRules, listPointsOfInterest, setNearbyFacilities, attachListingCondition,
   type Quarter, type MediaUploadResult, type PointOfInterestItem,
 } from "../lib/api";
 import { enqueueAction } from "../offline/queue";
+import { useMediaUpload } from "../lib/useMediaUpload";
+import UploadProgress from "../components/UploadProgress";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ListProperty">;
 
@@ -52,8 +54,9 @@ export default function ListPropertyScreen({ navigation }: Props) {
   const [depositRequired, setDepositRequired] = useState(false);
   const [conditionsNotes, setConditionsNotes] = useState("");
   const [media, setMedia] = useState<PendingMedia[]>([]);
-  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+  const { upload, cancel, progress } = useMediaUpload((text) => setMessage(text ? { type: "error", text } : null));
+  const uploadingMedia = progress !== null;
   const [needsMfa, setNeedsMfa] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -86,16 +89,8 @@ export default function ListPropertyScreen({ navigation }: Props) {
   }
 
   async function uploadAndTrack(asset: ImagePicker.ImagePickerAsset) {
-    setUploadingMedia(true);
-    try {
-      const mimeType = asset.mimeType || (asset.type === "video" ? "video/mp4" : "image/jpeg");
-      const result = await uploadMediaFile(asset.uri, mimeType, "listings");
-      setMedia((prev) => [...prev, { ...result, localUri: asset.uri }]);
-    } catch {
-      setMessage({ type: "error", text: "Could not upload that file. Please try again." });
-    } finally {
-      setUploadingMedia(false);
-    }
+    const result = await upload(asset, "listings");
+    if (result) setMedia((prev) => [...prev, { ...result, localUri: asset.uri }]);
   }
 
   async function handleTakePhoto() {
@@ -212,7 +207,7 @@ export default function ListPropertyScreen({ navigation }: Props) {
       <Text style={styles.title}>List a Property</Text>
 
       <View style={styles.photoSection}>
-        {media.length === 0 && !uploadingMedia ? (
+        {media.length === 0 ? (
           <View style={styles.photoPlaceholder}>
             <Text style={styles.photoPlaceholderText}>No photos or videos yet</Text>
           </View>
@@ -227,9 +222,9 @@ export default function ListPropertyScreen({ navigation }: Props) {
                 )}
               </View>
             ))}
-            {uploadingMedia && <View style={[styles.photoPreview, styles.uploadingBox]}><ActivityIndicator color="#1B2A4A" /></View>}
           </ScrollView>
         )}
+        {progress ? <UploadProgress progress={progress} onCancel={cancel} /> : null}
         <View style={styles.photoButtonRow}>
           <TouchableOpacity style={styles.photoButton} onPress={handleTakePhoto} disabled={uploadingMedia}>
             <Text style={styles.photoButtonText}>Take Photo/Video</Text>

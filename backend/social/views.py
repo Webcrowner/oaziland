@@ -5,6 +5,9 @@ and creating one REPLACES any existing link for that platform rather
 than erroring on a duplicate — matches link_social_account()'s own
 update_or_create behavior exactly.
 """
+import datetime
+
+from django.conf import settings
 from rest_framework import viewsets, permissions, status
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.views import APIView
@@ -13,7 +16,7 @@ from rest_framework.decorators import action
 from rest_framework.throttling import UserRateThrottle
 from drf_spectacular.utils import extend_schema
 from .models import SocialAccountLink, Conversation, Post, Comment, ContentStatus, Rating, Review
-from .serializers import SocialAccountLinkSerializer, ConversationSerializer, MessageSerializer, PostSerializer, ReelSerializer, CommentSerializer, RatingSerializer, ReviewSerializer
+from .serializers import SocialAccountLinkSerializer, ConversationSerializer, MessageSerializer, PostSerializer, ReelSerializer, CommentSerializer, RatingSerializer, ReviewSerializer, _display_name
 from .services import (
     link_social_account, create_or_update_rating, create_review, CannotRateSelfError, RatingNotEarnedError,
     ReviewRequiresCompletedBookingError, AlreadyReviewedError, is_following, is_mutual_follow,
@@ -81,12 +84,16 @@ class PostCreateThrottle(UserRateThrottle):
     scope = "post_create"
 
 
+class VideoDownloadThrottle(UserRateThrottle):
+    scope = "video_downloads"
+
+
 class CommentCreateThrottle(UserRateThrottle):
     scope = "comment_create"
 
 
 # Actions that serve the full-screen video experience (ReelSerializer, own throttle bucket).
-VIDEO_ACTIONS = {"reels", "reel_detail", "trending_tags", "record_view"}
+VIDEO_ACTIONS = {"reels", "reel_detail", "trending_tags", "record_view", "creator_profile"}
 VIEW_DEDUPE_SECONDS = 60 * 60
 
 
@@ -357,13 +364,15 @@ class PostViewSet(viewsets.ModelViewSet):
         # @action needs its own explicit branch here, since falling
         # through to the authenticated-only default silently applies
         # to it too).
-        if self.action in ("list", "retrieve", "comments", "following_feed", "topic_feed", "search_posts") or self.action in VIDEO_ACTIONS:
+        if self.action in ("list", "retrieve", "comments", "following_feed", "topic_feed", "search_posts", "stories", "download_file") or self.action in VIDEO_ACTIONS:
             return [permissions.AllowAny()]
         return [permissions.IsAuthenticated()]
 
     def get_throttles(self):
         if self.action in VIDEO_ACTIONS:
             return [VideoThrottle()]
+        if self.action == "download_video":
+            return [*super().get_throttles(), VideoDownloadThrottle()]
         if self.action == "create":
             return [*super().get_throttles(), PostCreateThrottle()]
         return super().get_throttles()
@@ -373,9 +382,8 @@ class PostViewSet(viewsets.ModelViewSet):
             return ReelSerializer
         return super().get_serializer_class()
 
-    # No edit UI exists and the serializer can't re-apply write-only tags/media on update, so
-    # PUT/PATCH are closed rather than letting anyone rewrite a post through the generic router.
-    http_method_names = ["get", "post", "delete", "head", "options"]
+    # PUT stays closed; PATCH is handled by partial_update, which only changes the text and hashtags.
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     @staticmethod
     def _with_related(posts):
@@ -395,6 +403,11 @@ class PostViewSet(viewsets.ModelViewSet):
             posts = exclude_blocked_users(posts, self.request.user)
         return self._with_related(posts)
 
+    def _feed_posts(self):
+        """Visible posts for the browsing feeds. Stories and statuses (24-hour posts) live in the stories bar."""
+        from .models import PostType
+        return self._visible_posts().exclude(post_type__in=[PostType.STORY, PostType.STATUS])
+
     @staticmethod
     def _real_estate_first(posts):
         """The platform's hard rule: property-linked posts outrank everything else."""
@@ -405,15 +418,33 @@ class PostViewSet(viewsets.ModelViewSet):
 
     def _paginated(self, posts):
         page = self.paginate_queryset(posts)
+        self._viewer_state = self._viewer_state_for(page)
         serializer = self.get_serializer(page, many=True)
         return self.get_paginated_response(serializer.data)
+
+    def _viewer_state_for(self, page) -> dict:
+        """Which of this page's authors the viewer follows and which of its posts they saved, in two queries
+        for the whole page instead of two per card."""
+        user = self.request.user
+        if not user.is_authenticated:
+            return {}
+        from .models import Favorite, Follow
+        authors = {post.author_id for post in page}
+        post_ids = [post.id for post in page]
+        return {
+            "followed_author_ids": set(Follow.objects.filter(follower=user, followee_id__in=authors).values_list("followee_id", flat=True)),
+            "saved_post_ids": set(Favorite.objects.filter(user=user, post_id__in=post_ids).values_list("post_id", flat=True)),
+        }
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), **getattr(self, "_viewer_state", {})}
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Post.objects.none()
         user = self.request.user
-        if self.action == "destroy":
-            # Only the author can delete; anyone else gets a 404 rather than a hint the post exists.
+        if self.action in ("destroy", "partial_update"):
+            # Only the author can delete or edit; anyone else gets a 404 rather than a hint the post exists.
             return Post.objects.filter(author=user)
         visible = self._visible_posts()
         if not user.is_authenticated:
@@ -425,13 +456,18 @@ class PostViewSet(viewsets.ModelViewSet):
         # Anonymous browsing still needs SOME real ranking — the full personalized
         # algorithm needs a real user for its interest-tag matching, so an anonymous
         # request falls back to real-estate-priority + recency (no interest-tag boost).
+        author = request.query_params.get("author")
+        if author:
+            import uuid as uuid_lib
+            try:
+                author_id = uuid_lib.UUID(author)
+            except ValueError:
+                return Response({"count": 0, "next": None, "previous": None, "results": []})
+            return self._paginated(self._feed_posts().filter(author_id=author_id).order_by("-created_at"))
         if not request.user.is_authenticated:
-            return self._paginated(self._real_estate_first(self._visible_posts()))
-        from .services import get_recommended_feed
-        ranked_ids = [post.id for post in get_recommended_feed(request.user, limit=50)]
-        # Re-filtering with id__in alone discards the ranking, so the order is re-applied explicitly.
-        by_id = {post.id: post for post in self._visible_posts().filter(id__in=ranked_ids)}
-        return self._paginated([by_id[post_id] for post_id in ranked_ids if post_id in by_id])
+            return self._paginated(self._real_estate_first(self._feed_posts()))
+        from .services import rank_posts_for_user
+        return self._paginated(rank_posts_for_user(self._feed_posts().exclude(author=request.user), request.user))
 
     def create(self, request, *args, **kwargs):
         from .services import create_post, publish_users_post
@@ -473,12 +509,97 @@ class PostViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["get"])
     def comments(self, request, pk=None):
+        """Without ?page= every comment as one flat list (the original shape). With ?page= the top-level
+        comments, 20 at a time, each carrying its replies."""
         post = self.get_object()
         comments = post.comments.select_related("author").order_by("created_at")
         if request.user.is_authenticated:
             from engagement.services import exclude_blocked_users
             comments = exclude_blocked_users(comments, request.user)
-        return Response(CommentSerializer(comments, many=True, context=self.get_serializer_context()).data)
+        context = self.get_serializer_context()
+        if "page" not in request.query_params:
+            return Response(CommentSerializer(comments, many=True, context=context).data)
+        top_level = comments.filter(parent__isnull=True)
+        page = self.paginate_queryset(top_level)
+        replies = {}
+        for reply in comments.filter(parent_id__in=[c.id for c in page]):
+            replies.setdefault(reply.parent_id, []).append(reply)
+        for comment in page:
+            comment.page_replies = replies.get(comment.id, [])
+        return self.get_paginated_response(CommentSerializer(page, many=True, context=context).data)
+
+    @action(detail=False, methods=["get"], url_path="stories")
+    def stories(self, request):
+        """Live stories and statuses from the people the viewer follows and from the viewer, one group per
+        author, the viewer's own first."""
+        from .models import Follow, PostType
+        if not request.user.is_authenticated:
+            return Response([])
+        followed = list(Follow.objects.filter(follower=request.user).values_list("followee_id", flat=True))
+        posts = self._visible_posts().filter(
+            post_type__in=[PostType.STORY, PostType.STATUS], author_id__in=[*followed, request.user.id],
+        ).order_by("created_at")
+        from django.db.models import Count
+        from .models import StoryView
+        posts = list(posts.annotate(_viewers=Count("story_views")))
+        seen = set(StoryView.objects.filter(viewer=request.user, post_id__in=[p.id for p in posts]).values_list("post_id", flat=True))
+        groups: dict = {}
+        context = self.get_serializer_context()
+        for post in posts:
+            mine = post.author_id == request.user.id
+            group = groups.setdefault(post.author_id, {
+                "author": str(post.author_id), "author_name": _display_name(post.author),
+                "is_mine": mine, "posts": [],
+            })
+            # Your own stories count as seen; the author also sees how many people watched.
+            group["posts"].append({
+                **self.get_serializer(post, context=context).data,
+                "seen": mine or post.id in seen,
+                "viewer_count": post._viewers if mine else None,
+            })
+        for group in groups.values():
+            group["all_seen"] = all(p["seen"] for p in group["posts"])
+        # Yours first, then people with something you haven't watched.
+        return Response(sorted(groups.values(), key=lambda g: (not g["is_mine"], g["all_seen"])))
+
+    @action(detail=True, methods=["post"], url_path="story-view")
+    def story_view(self, request, pk=None):
+        """Marks a story as watched by the requester (the author watching their own doesn't count)."""
+        from .models import PostType, StoryView
+        post = self.get_object()
+        if post.post_type not in (PostType.STORY, PostType.STATUS):
+            return Response({"detail": "That post is not a story."}, status=status.HTTP_400_BAD_REQUEST)
+        if post.author_id != request.user.id:
+            StoryView.objects.get_or_create(post=post, viewer=request.user)
+        return Response({"seen": True})
+
+    @action(detail=True, methods=["get"], url_path="story-viewers")
+    def story_viewers(self, request, pk=None):
+        """Who watched a story, newest first. Only the story's author can ask."""
+        from .models import StoryView
+        post = self.get_object()
+        if post.author_id != request.user.id:
+            return Response({"detail": "Only the author can see who watched."}, status=status.HTTP_403_FORBIDDEN)
+        views = StoryView.objects.filter(post=post).select_related("viewer").order_by("-viewed_at")
+        return Response({
+            "count": views.count(),
+            "viewers": [{"id": str(v.viewer_id), "name": _display_name(v.viewer), "viewed_at": v.viewed_at} for v in views[:200]],
+        })
+
+    def partial_update(self, request, *args, **kwargs):
+        """The author can change a post's text and hashtags. Everything else about a post stays as published."""
+        from .services import EmptyPostError, edit_post
+        from trust_safety.services import ContentBlockedError
+        post = self.get_object()
+        serializer = self.get_serializer(post, data={k: v for k, v in request.data.items() if k in ("caption", "tags")}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            edit_post(post=post, editor=request.user, caption=serializer.validated_data.get("caption"), tags=serializer.validated_data.get("tags"))
+        except EmptyPostError as e:
+            return Response({"caption": [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
+        except ContentBlockedError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(self.get_object()).data)
 
     @action(detail=False, methods=["get"], url_path="mine", permission_classes=[permissions.IsAuthenticated])
     def my_posts(self, request):
@@ -486,6 +607,14 @@ class PostViewSet(viewsets.ModelViewSet):
         your own posts, so without this a new post seemed to vanish."""
         posts = self._with_related(Post.objects.filter(author=request.user)).order_by("-created_at")
         return self._paginated(posts)
+
+    @action(detail=False, methods=["get"], url_path="saved")
+    def saved_posts(self, request):
+        """The posts the viewer bookmarked, most recently saved first."""
+        from .models import Favorite
+        saved = Favorite.objects.filter(user=request.user, post__isnull=False).order_by("-saved_at").values_list("post_id", flat=True)
+        by_id = {post.id: post for post in self._visible_posts().filter(id__in=saved)}
+        return self._paginated([by_id[post_id] for post_id in saved if post_id in by_id])
 
     @action(detail=False, methods=["get"], url_path="following")
     def following_feed(self, request):
@@ -498,7 +627,7 @@ class PostViewSet(viewsets.ModelViewSet):
             return Response({"count": 0, "next": None, "previous": None, "results": []})
         from .models import Follow
         followed_ids = Follow.objects.filter(follower=request.user).values_list("followee_id", flat=True)
-        posts = self._visible_posts().filter(author_id__in=followed_ids).order_by("-created_at")
+        posts = self._feed_posts().filter(author_id__in=followed_ids).order_by("-created_at")
         return self._paginated(posts)
 
     @action(detail=False, methods=["get"], url_path="topic")
@@ -508,7 +637,7 @@ class PostViewSet(viewsets.ModelViewSet):
         tag_name = request.query_params.get("tag", "").strip().lstrip("#")
         if not tag_name:
             return Response({"detail": "A ?tag= query parameter is required."}, status=status.HTTP_400_BAD_REQUEST)
-        posts = self._real_estate_first(self._visible_posts().filter(tags__name__iexact=tag_name).distinct())
+        posts = self._real_estate_first(self._feed_posts().filter(tags__name__iexact=tag_name).distinct())
         return self._paginated(posts)
 
     @action(detail=False, methods=["get"], url_path="search")
@@ -518,14 +647,14 @@ class PostViewSet(viewsets.ModelViewSet):
         query = request.query_params.get("q", "").strip()
         if not query:
             return Response({"detail": "A ?q= query parameter is required."}, status=status.HTTP_400_BAD_REQUEST)
-        posts = self._visible_posts().filter(
+        posts = self._feed_posts().filter(
             Q(caption__icontains=query) | Q(tags__name__icontains=query.lstrip("#")),
         ).distinct().order_by("-created_at")
         return self._paginated(posts)
 
     def _video_posts(self):
         from .models import PostMedia
-        return self._visible_posts().filter(
+        return self._feed_posts().filter(
             id__in=PostMedia.objects.filter(media_type=PostMedia.MediaType.VIDEO).values("post_id"),
         )
 
@@ -598,6 +727,37 @@ class PostViewSet(viewsets.ModelViewSet):
         """One video as a card — the target of a shared /videos/<id> link."""
         return Response(self.get_serializer(self.get_object()).data)
 
+    @action(detail=False, methods=["get"], url_path=r"creator/(?P<user_id>[0-9a-fA-F-]+)", url_name="creator")
+    def creator_profile(self, request, user_id=None):
+        """A TikTok-style creator header: who they are, follower counts, and totals over their visible videos."""
+        import uuid as uuid_lib
+        from django.db.models import Sum
+        from identity.models import User
+        from .models import Follow, Reaction
+        from .services import get_follow_counts
+
+        try:
+            creator = User.objects.filter(id=uuid_lib.UUID(user_id)).first()
+        except ValueError:
+            creator = None
+        if creator is None:
+            return Response({"detail": "User not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        videos = self._video_posts().filter(author=creator)
+        viewer = request.user if request.user.is_authenticated else None
+        return Response({
+            "user_id": str(creator.id),
+            "username": creator.username,
+            "full_name": creator.full_name or creator.username,
+            "profile_image_url": creator.profile_image_url or "",
+            **get_follow_counts(creator),
+            "video_count": videos.count(),
+            "like_count": Reaction.objects.filter(post__in=videos.values("id")).count(),
+            "view_count": videos.aggregate(total=Sum("view_count"))["total"] or 0,
+            "is_me": bool(viewer and viewer.id == creator.id),
+            "is_following": bool(viewer and Follow.objects.filter(follower=viewer, followee=creator).exists()),
+        })
+
     @action(detail=False, methods=["get"], url_path="trending-tags")
     def trending_tags(self, request):
         """Hashtags on currently visible videos, most used first — search suggestions."""
@@ -649,6 +809,177 @@ class PostViewSet(viewsets.ModelViewSet):
         ShareEvent.objects.create(shared_by=request.user, post=post, channel=channel)
         return Response({"share_count": ShareEvent.objects.filter(post=post).count()})
 
+    @action(detail=True, methods=["post"], url_path="download")
+    def download_video(self, request, pk=None):
+        """Prepares the watermarked copy of a video (Oaziland mark plus the creator's name burned into every frame;
+        made once, then cached) and returns a short-lived link the browser or phone downloads it from."""
+        from .video_download import (
+            DownloadUnavailable, NoVideoError, download_filename, make_download_token, prepare_watermarked,
+        )
+        post = self.get_object()
+        try:
+            prepare_watermarked(post)
+        except NoVideoError:
+            return Response({"detail": "This post has no video."}, status=status.HTTP_400_BAD_REQUEST)
+        except DownloadUnavailable:
+            return Response({"detail": "The video could not be prepared for download. Please try again later."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        token = make_download_token(post.pk, request.user.pk)
+        base = settings.BACKEND_BASE_URL.rstrip("/")
+        return Response({"url": f"{base}/api/posts/{post.pk}/download-file/?token={token}", "filename": download_filename(post)})
+
+    @action(detail=True, methods=["get"], url_path="download-file")
+    def download_file(self, request, pk=None):
+        """Serves the watermarked file to whoever holds a valid, unexpired link made by download_video for this video."""
+        from django.http import FileResponse
+        from .video_download import DownloadUnavailable, NoVideoError, download_filename, prepare_watermarked, read_download_token
+        post = self.get_object()
+        if not read_download_token(request.query_params.get("token", ""), post.pk):
+            return Response({"detail": "This download link is invalid or has expired."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            path = prepare_watermarked(post)
+        except (NoVideoError, DownloadUnavailable):
+            return Response({"detail": "The video could not be prepared for download."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return FileResponse(open(path, "rb"), as_attachment=True, filename=download_filename(post), content_type="video/mp4")
+
+    def _own_post_or_403(self, request):
+        """The post, or None when the requester isn't its author — analytics and the list of who
+        interacted are for the creator only."""
+        post = self.get_object()
+        return post if post.author_id == request.user.id else None
+
+    @action(detail=True, methods=["get"], url_path="analytics")
+    def video_analytics(self, request, pk=None):
+        """Performance of one of the requester's own videos: totals, a 14-day likes chart, shares by channel."""
+        from django.db.models import Count
+        from .models import Favorite, Reaction, ShareEvent
+        post = self._own_post_or_403(request)
+        if post is None:
+            return Response({"detail": "Only the author can see analytics."}, status=status.HTTP_403_FORBIDDEN)
+        reactions = Reaction.objects.filter(post=post)
+        shares = ShareEvent.objects.filter(post=post)
+        likes, comments, share_count = reactions.count(), post.comments.count(), shares.count()
+        saves = Favorite.objects.filter(post=post).count()
+        interactions = likes + comments + share_count + saves
+        return Response({
+            "views": post.view_count,
+            "likes": likes,
+            "comments": comments,
+            "shares": share_count,
+            "saves": saves,
+            "engagement_rate": round(interactions / post.view_count * 100, 1) if post.view_count else 0.0,
+            "reaction_counts": {row["emoji"]: row["n"] for row in reactions.values("emoji").annotate(n=Count("id")).order_by()},
+            "shares_by_channel": {row["channel"]: row["n"] for row in shares.values("channel").annotate(n=Count("id")).order_by()},
+            "likes_by_day": _daily_counts(reactions, "created_at", _viewer_tz(request)),
+        })
+
+    @action(detail=True, methods=["get"], url_path="likers")
+    def likers(self, request, pk=None):
+        """Who liked one of the requester's own videos, newest first, with whether the requester follows them."""
+        from .models import Follow, Reaction
+        post = self._own_post_or_403(request)
+        if post is None:
+            return Response({"detail": "Only the author can see who liked this."}, status=status.HTTP_403_FORBIDDEN)
+        page = self.paginate_queryset(Reaction.objects.filter(post=post).select_related("author").order_by("-created_at"))
+        followed = set(Follow.objects.filter(follower=request.user, followee_id__in=[r.author_id for r in page]).values_list("followee_id", flat=True))
+        return self.get_paginated_response([
+            {**_person(r.author), "emoji": r.emoji, "at": r.created_at, "is_following": r.author_id in followed}
+            for r in page
+        ])
+
+    @action(detail=False, methods=["get"], url_path="insights")
+    def creator_insights(self, request):
+        """The creator's studio numbers across all their visible videos: totals, 14-day likes and new-follower
+        charts, and their five most-watched videos."""
+        from django.db.models import Count, Sum
+        from django.utils import timezone
+        from .models import Comment, Favorite, Follow, Reaction, ShareEvent
+        videos = self._video_posts().filter(author=request.user)
+        ids = videos.values("id")
+        followers = Follow.objects.filter(followee=request.user)
+        reactions = Reaction.objects.filter(post__in=ids)
+        tz = _viewer_tz(request)
+        top = videos.annotate(_likes=Count("reactions", distinct=True), _comments=Count("comments", distinct=True)).order_by("-view_count", "-created_at")[:5]
+        return Response({
+            "video_count": videos.count(),
+            "views": videos.aggregate(total=Sum("view_count"))["total"] or 0,
+            "likes": reactions.count(),
+            "comments": Comment.objects.filter(post__in=ids).count(),
+            "shares": ShareEvent.objects.filter(post__in=ids).count(),
+            "saves": Favorite.objects.filter(post__in=ids).count(),
+            "follower_count": followers.count(),
+            "following_count": Follow.objects.filter(follower=request.user).count(),
+            "new_followers_30d": followers.filter(followed_at__gte=timezone.now() - datetime.timedelta(days=30)).count(),
+            "followers_by_day": _daily_counts(followers, "followed_at", tz),
+            "likes_by_day": _daily_counts(reactions, "created_at", tz),
+            "top_videos": [
+                {
+                    "id": str(p.id), "caption": p.caption, "view_count": p.view_count, "like_count": p._likes, "comment_count": p._comments,
+                    "video_url": next((m.file_url for m in p.media.all() if m.media_type == "VIDEO"), None),
+                }
+                for p in top
+            ],
+        })
+
+    @action(detail=False, methods=["get"], url_path="audience")
+    def audience(self, request):
+        """The requester's followers (?type=followers, default) or the people they follow (?type=following),
+        newest first, each with whether you follow them and whether they follow you back."""
+        from .models import Follow
+        following = request.query_params.get("type") == "following"
+        if following:
+            follows = Follow.objects.filter(follower=request.user).select_related("followee")
+        else:
+            follows = Follow.objects.filter(followee=request.user).select_related("follower")
+        page = self.paginate_queryset(follows.order_by("-followed_at"))
+        people = {f.pk: (f.followee if following else f.follower) for f in page}
+        ids = [u.id for u in people.values()]
+        i_follow = set(Follow.objects.filter(follower=request.user, followee_id__in=ids).values_list("followee_id", flat=True))
+        follow_me = set(Follow.objects.filter(followee=request.user, follower_id__in=ids).values_list("follower_id", flat=True))
+        return self.get_paginated_response([
+            {**_person(people[f.pk]), "at": f.followed_at, "is_following": people[f.pk].id in i_follow, "follows_me": people[f.pk].id in follow_me}
+            for f in page
+        ])
+
+
+def _person(user) -> dict:
+    return {
+        "id": str(user.id), "name": _display_name(user), "username": user.username,
+        "avatar": getattr(user, "profile_image_url", None) or None,
+    }
+
+
+ANALYTICS_DAYS = 14
+
+
+def _viewer_tz(request) -> datetime.tzinfo:
+    """The viewer's own timezone from ?tz=<IANA name> (e.g. Africa/Douala), so 'today' on a chart means their
+    today; an unknown or missing name falls back to the server's timezone."""
+    from zoneinfo import ZoneInfo
+    from django.utils import timezone
+    name = request.query_params.get("tz", "").strip()
+    try:
+        return ZoneInfo(name) if name else timezone.get_current_timezone()
+    except (KeyError, ValueError, OSError):
+        return timezone.get_current_timezone()
+
+
+def _daily_counts(queryset, field: str, tz: datetime.tzinfo, days: int = ANALYTICS_DAYS) -> list[dict]:
+    """One row per day in `tz` for the last `days` days, oldest first, with empty days as 0 so a chart never skips one."""
+    from django.db.models import Count
+    from django.db.models.functions import TruncDate
+    from django.utils import timezone
+    start = timezone.now().astimezone(tz).date() - datetime.timedelta(days=days - 1)
+    since = datetime.datetime.combine(start, datetime.time.min, tzinfo=tz)
+    rows = (
+        queryset.filter(**{f"{field}__gte": since})
+        .annotate(day=TruncDate(field, tzinfo=tz)).values("day").annotate(n=Count("id")).order_by()
+    )
+    by_day = {row["day"]: row["n"] for row in rows}
+    return [
+        {"date": (start + datetime.timedelta(days=i)).isoformat(), "count": by_day.get(start + datetime.timedelta(days=i), 0)}
+        for i in range(days)
+    ]
+
 
 class CommentViewSet(viewsets.ModelViewSet):
     """Create/delete only — reading comments happens through Post's
@@ -656,8 +987,8 @@ class CommentViewSet(viewsets.ModelViewSet):
     a global, unscoped comment list."""
     serializer_class = CommentSerializer
     permission_classes = [permissions.IsAuthenticated]
-    # Create/delete only, as documented: PATCH would let an author re-point a comment at another post.
-    http_method_names = ["get", "post", "delete", "head", "options"]
+    # PATCH is handled by partial_update below and changes only the text, so a comment can't be re-pointed.
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -677,6 +1008,9 @@ class CommentViewSet(viewsets.ModelViewSet):
         from trust_safety.services import ContentBlockedError
         from .services import add_comment
         post = serializer.validated_data["post"]
+        parent = serializer.validated_data.get("parent")
+        if parent is not None and parent.post_id != post.id:
+            raise ValidationError({"parent": "That comment belongs to a different post."})
         # Comments are only accepted on posts the commenter could actually see in a feed.
         visible = exclude_blocked_users(
             Post.objects.filter(id=post.id, status=ContentStatus.PUBLISHED).filter(
@@ -687,10 +1021,22 @@ class CommentViewSet(viewsets.ModelViewSet):
         if not visible and post.author_id != self.request.user.id:
             raise ValidationError({"post": "This post isn't available for comments."})
         try:
-            comment = add_comment(post=post, author=self.request.user, text=serializer.validated_data["text"])
+            comment = add_comment(post=post, author=self.request.user, text=serializer.validated_data["text"], parent=parent)
         except ContentBlockedError as e:
             raise ValidationError({"text": str(e)})
         serializer.instance = comment
+
+    def partial_update(self, request, *args, **kwargs):
+        from .services import edit_comment
+        from trust_safety.services import ContentBlockedError
+        comment = self.get_object()
+        serializer = self.get_serializer(comment, data={"text": request.data.get("text", "")}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            edit_comment(comment=comment, editor=request.user, text=serializer.validated_data["text"])
+        except ContentBlockedError as e:
+            return Response({"text": [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(comment).data)
 
     def destroy(self, request, *args, **kwargs):
         from .services import delete_comment

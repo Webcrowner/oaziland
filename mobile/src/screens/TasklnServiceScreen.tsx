@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, ActivityIndicator, Alert, Image } from "react-native";
+import PhoneInput from "../components/PhoneInput";
 import * as ImagePicker from "expo-image-picker";
 import { getCurrentCoords } from "../lib/location";
 import { usePollWhile } from "../lib/usePollWhile";
@@ -471,7 +472,7 @@ export default function TasklnServiceScreen() {
           )}
           {fundingId === item.id && (
             <View style={styles.payRow}>
-              <TextInput style={styles.payInput} placeholder={t("taskln.phone")} value={phoneNumber} onChangeText={setPhoneNumber} />
+              <PhoneInput style={styles.payInput} accessibilityLabel={t("taskln.phone")} value={phoneNumber} onChangeText={setPhoneNumber} />
               <TouchableOpacity style={styles.payButton} onPress={() => handleFund(item.id)}>
                 <Text style={styles.payButtonText}>{t("taskln.pay", { amount: item.quoted_amount_xaf ?? "" })}</Text>
               </TouchableOpacity>
@@ -488,7 +489,7 @@ export default function TasklnServiceScreen() {
           )}
           {payingId === item.id && (
             <View style={styles.payRow}>
-              <TextInput style={styles.payInput} placeholder={t("taskln.phone")} value={phoneNumber} onChangeText={setPhoneNumber} />
+              <PhoneInput style={styles.payInput} accessibilityLabel={t("taskln.phone")} value={phoneNumber} onChangeText={setPhoneNumber} />
               <TouchableOpacity style={styles.payButton} onPress={() => handleComplete(item.id)}>
                 <Text style={styles.payButtonText}>{t("taskln.pay", { amount: item.quoted_amount_xaf ?? "" })}</Text>
               </TouchableOpacity>

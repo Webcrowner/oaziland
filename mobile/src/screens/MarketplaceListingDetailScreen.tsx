@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { View, Text, TextInput, StyleSheet, ActivityIndicator, ScrollView, TouchableOpacity, Image, Alert, useWindowDimensions } from "react-native";
+import PhoneInput from "../components/PhoneInput";
 import * as SecureStore from "expo-secure-store";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
@@ -489,7 +490,7 @@ export default function MarketplaceListingDetailScreen({ route, navigation }: Pr
                 {isGoods && couponDiscount > 0 && (
                   <Text style={styles.boxText}>Discount −{formatXaf(couponDiscount)} is included in the total below.</Text>
                 )}
-                <TextInput style={styles.input} placeholder="Mobile money phone number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+                <PhoneInput style={styles.input} accessibilityLabel="Mobile money phone number" value={phone} onChangeText={setPhone} />
                 {payError ? <Text style={styles.error}>{payError}</Text> : null}
                 <TouchableOpacity style={[styles.payButton, (paying || !phone.trim() || !goodsReady) && styles.payButtonDisabled]} onPress={handlePay} disabled={paying || !phone.trim() || !goodsReady}>
                   {paying ? <ActivityIndicator color="#1B2A4A" /> : <Text style={styles.payButtonText}>Pay {payTotal} XAF</Text>}

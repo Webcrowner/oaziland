@@ -5,7 +5,7 @@ import { Link } from "@/i18n/navigation";
 import Avatar from "@/components/Avatar";
 import type { ReelPost } from "@/lib/api";
 import {
-  BookmarkIcon, CheckIcon, CommentIcon, HeartFilled, HeartOutline, MoreIcon, PlayIcon, PlusIcon, ShareArrowIcon, VolumeIcon,
+  BookmarkIcon, ChartIcon, CheckIcon, CommentIcon, HeartFilled, HeartOutline, MoreIcon, PlayIcon, PlusIcon, ShareArrowIcon, VolumeIcon,
 } from "@/components/videos/VideoIcons";
 
 export interface VideoSlideProps {
@@ -21,6 +21,7 @@ export interface VideoSlideProps {
   onOpenComments: (post: ReelPost) => void;
   onOpenShare: (post: ReelPost) => void;
   onOpenMore: (post: ReelPost) => void;
+  onOpenInsights: (post: ReelPost, tab: "overview" | "likes") => void;
   onTagClick: (tag: string) => void;
   onViewed: (post: ReelPost) => void;
 }
@@ -42,7 +43,7 @@ function RailButton({ label, count, onClick, pressed, children }: { label: strin
 }
 
 export default function VideoSlide({
-  post, active, nearby, muted, onToggleMute, onLike, onSave, onFollow, onOpenComments, onOpenShare, onOpenMore, onTagClick, onViewed,
+  post, active, nearby, muted, onToggleMute, onLike, onSave, onFollow, onOpenComments, onOpenShare, onOpenMore, onOpenInsights, onTagClick, onViewed,
 }: VideoSlideProps) {
   const t = useTranslations("VideosPage");
   const locale = useLocale();
@@ -227,7 +228,7 @@ export default function VideoSlide({
 
           <div className="absolute inset-x-0 bottom-0 z-[5] pointer-events-none p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pr-20 md:pr-4">
             <div className="pointer-events-auto flex items-center gap-2">
-              <Link href={`/videos?author=${post.author}`} className="truncate text-[15px] font-extrabold text-white hover:underline">
+              <Link href={`/videos/creator/${post.author}`} className="truncate text-[15px] font-extrabold text-white hover:underline">
                 @{post.author_username}
               </Link>
               {post.is_verified_creator && (
@@ -255,7 +256,17 @@ export default function VideoSlide({
                 ))}
               </div>
             )}
-            <p className="mt-1 text-[11px] font-medium text-white/60">{t("views", { count: compact.format(post.view_count) })}</p>
+            <p className="mt-1 text-[11px] font-medium text-white/60">
+              {t("views", { count: compact.format(post.view_count) })}
+              {post.is_mine && (
+                <button
+                  type="button" onClick={() => onOpenInsights(post, "likes")}
+                  className="pointer-events-auto ml-2 font-bold text-amber-300 hover:underline"
+                >
+                  · {t("seeWhoLiked")}
+                </button>
+              )}
+            </p>
 
             {lp && (
               <Link
@@ -285,7 +296,7 @@ export default function VideoSlide({
 
         <div className="absolute bottom-28 right-2 z-20 flex flex-col items-center gap-4 md:-right-[4.75rem] md:bottom-4">
           <div className="relative mb-2">
-            <Link href={`/videos?author=${post.author}`} aria-label={post.author_name}>
+            <Link href={`/videos/creator/${post.author}`} aria-label={post.author_name}>
               <Avatar src={post.author_avatar} name={post.author_name} className="h-12 w-12 rounded-full border-2 border-white bg-slate-700 text-lg font-bold text-white" />
             </Link>
             {!post.is_mine && (
@@ -312,6 +323,11 @@ export default function VideoSlide({
           <RailButton label={muted ? t("unmute") : t("mute")} onClick={onToggleMute}>
             <VolumeIcon size={24} muted={muted} />
           </RailButton>
+          {post.is_mine && (
+            <RailButton label={t("insights")} onClick={() => onOpenInsights(post, "overview")}>
+              <ChartIcon size={24} />
+            </RailButton>
+          )}
           <RailButton label={t("more")} onClick={() => onOpenMore(post)}>
             <MoreIcon size={24} />
           </RailButton>

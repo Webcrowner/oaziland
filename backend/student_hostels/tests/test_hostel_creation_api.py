@@ -56,16 +56,6 @@ def test_creating_a_real_student_hostel_auto_provisions_a_real_owner_profile(qua
 
 
 @pytest.mark.django_db
-def test_a_new_student_hostel_is_immediately_publicly_visible(quarter):
-    owner = _verify(User.objects.create(username="sh_visibility_owner", phone="+237699999902"))
-    _auth_client(owner).post("/api/student-hostels/", {"quarter": str(quarter.id)})
-
-    response = APIClient().get("/api/student-hostels/")
-
-    assert response.data["count"] == 1
-
-
-@pytest.mark.django_db
 def test_adding_a_real_photo_to_a_student_hostel(quarter):
     owner = _verify(User.objects.create(username="sh_photo_owner", phone="+237699999903"))
     client = _auth_client(owner)

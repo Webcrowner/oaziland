@@ -10,7 +10,7 @@ register(OwnerProfile, list_display=("account_user", "owner_type", "organization
 register(ManagerProfile, list_display=("account_user", "manager_type", "agency"), list_filter=("manager_type",),
          search_fields=("account_user__username",))
 register(PartnerInstitution, list_display=("name",), search_fields=("name",))
-register(StudentHostel, list_display=("id", "owner", "quarter", "property_type", "deleted_at", "created_at"),
+register(StudentHostel, list_display=("id", "owner", "quarter", "property_type", "verified", "deleted_at", "created_at"),
          list_filter=("property_type",), search_fields=("owner__username", "quarter__name"), readonly_fields=("deleted_at",))
 register(HostelManagementContract, list_display=("hostel", "manager__account_user__username", "scope", "start_date", "end_date", "revoked_at"),
          list_filter=("scope",), search_fields=("manager__account_user__username",))

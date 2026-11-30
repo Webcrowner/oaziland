@@ -50,7 +50,7 @@ def test_creating_a_real_venue_with_a_real_space(quarter):
 def test_an_unverified_venue_is_hidden_from_public_browsing_but_visible_to_its_owner(quarter):
     owner = User.objects.create(username="venue_visibility_owner", phone="+237699777702")
     client = _auth_client(owner)
-    client.post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall A"}]}, format="json")
+    client.post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall A", "base_price_per_hour_xaf": "10000"}]}, format="json")
 
     public_view = APIClient().get("/api/venues/")
     owner_view = client.get("/api/venues/")
@@ -70,7 +70,7 @@ def test_creating_a_venue_with_no_spaces_is_rejected(quarter):
 def test_adding_a_real_photo_to_a_venue(quarter):
     owner = User.objects.create(username="venue_photo_owner", phone="+237699777704")
     client = _auth_client(owner)
-    create_response = client.post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Garden"}]}, format="json")
+    create_response = client.post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Garden", "base_price_per_hour_xaf": "10000"}]}, format="json")
     venue_id = create_response.data["id"]
 
     photo_response = client.post(f"/api/venues/{venue_id}/add-photo/", {"url": "https://example.com/venue1.jpg"})
@@ -84,7 +84,7 @@ def test_adding_a_real_photo_to_a_venue(quarter):
 def test_only_the_venues_own_owner_can_add_a_photo(quarter):
     owner = User.objects.create(username="venue_photo_perm_owner", phone="+237699777705")
     stranger = User.objects.create(username="venue_photo_perm_stranger", phone="+237699777706")
-    create_response = _auth_client(owner).post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall B"}]}, format="json")
+    create_response = _auth_client(owner).post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall B", "base_price_per_hour_xaf": "10000"}]}, format="json")
     venue_id = create_response.data["id"]
 
     response = _auth_client(stranger).post(f"/api/venues/{venue_id}/add-photo/", {"url": "https://example.com/hijack.jpg"})
@@ -102,7 +102,7 @@ def test_an_admin_can_verify_a_real_venue(quarter):
     owner = User.objects.create(username="venue_verify_owner", phone="+237699777707")
     admin_user = User.objects.create(username="venue_verify_admin", phone="+237699777708")
     AdminProfile.objects.create(user=admin_user, permissions=[])
-    create_response = _auth_client(owner).post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall C"}]}, format="json")
+    create_response = _auth_client(owner).post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall C", "base_price_per_hour_xaf": "10000"}]}, format="json")
     venue_id = create_response.data["id"]
 
     response = _auth_client(admin_user).post(f"/api/venues/{venue_id}/verify/")
@@ -118,7 +118,7 @@ def test_an_admin_can_verify_a_real_venue(quarter):
 def test_only_an_admin_can_verify_a_venue(quarter):
     owner = User.objects.create(username="venue_verify_perm_owner", phone="+237699777709")
     stranger = User.objects.create(username="venue_verify_perm_stranger", phone="+237699777710")
-    create_response = _auth_client(owner).post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall D"}]}, format="json")
+    create_response = _auth_client(owner).post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall D", "base_price_per_hour_xaf": "10000"}]}, format="json")
     venue_id = create_response.data["id"]
 
     response = _auth_client(stranger).post(f"/api/venues/{venue_id}/verify/")
@@ -133,7 +133,7 @@ def test_an_admin_sees_pending_venues_in_the_real_list_endpoint(quarter):
     owner = User.objects.create(username="venue_admin_queue_owner", phone="+237699777711")
     admin_user = User.objects.create(username="venue_admin_queue_admin", phone="+237699777712")
     AdminProfile.objects.create(user=admin_user, permissions=[])
-    _auth_client(owner).post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall E"}]}, format="json")
+    _auth_client(owner).post("/api/venues/", {"quarter": str(quarter.id), "spaces": [{"space_name": "Hall E", "base_price_per_hour_xaf": "10000"}]}, format="json")
 
     admin_view = _auth_client(admin_user).get("/api/venues/")
     stranger_view = APIClient().get("/api/venues/")

@@ -4,28 +4,56 @@ composes the actual printable image (logo + headline + details + QR)
 using qrcode and Pillow.
 """
 import io
+import re
+
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
+from django.conf import settings
 from django.core.files.base import ContentFile
 
-BASE_URL = "https://oaziland.com"
+
+def site_url(path: str = "") -> str:
+    """An absolute link on the public website, from the WEB_BASE_URL setting (never a hard-coded domain)."""
+    return f"{settings.WEB_BASE_URL}{path}"
 
 
 def resolve_qr_target_url(*, qr_target_type: str, qr_target_id=None, quarter_id=None, category: str = None) -> str:
     """The ONE place that decides what URL a flyer's QR code encodes —
     centralizing this means the URL scheme can change later without
-    hunting through every place a flyer gets generated."""
+    hunting through every place a flyer gets generated.
+
+    Profile targets are a USER id (an agency's page is keyed by its own integer id, which a flyer can't hold). An
+    agent or agency gets its dedicated page; anyone else with a portfolio (a landlord, a technician) gets the
+    general /user/<id> page, so the link never 404s."""
     from .models import QrTargetType
 
     if qr_target_type == QrTargetType.SINGLE_LISTING:
-        return f"{BASE_URL}/listing/{qr_target_id}"
+        return site_url(f"/listing/{qr_target_id}")
     if qr_target_type == QrTargetType.AGENT_PROFILE:
-        return f"{BASE_URL}/agent/{qr_target_id}"
+        from identity.models import AgentProfile
+        return site_url(f"/agents/{qr_target_id}" if AgentProfile.objects.filter(user_id=qr_target_id).exists() else f"/user/{qr_target_id}")
     if qr_target_type == QrTargetType.AGENCY_PROFILE:
-        return f"{BASE_URL}/agency/{qr_target_id}"
+        from identity.models import AgencyProfile
+        agency_id = AgencyProfile.objects.filter(user_id=qr_target_id).values_list("pk", flat=True).first()
+        return site_url(f"/agencies/{agency_id}" if agency_id is not None else f"/user/{qr_target_id}")
     if qr_target_type == QrTargetType.QUARTER_SEARCH:
-        return f"{BASE_URL}/search?quarter={quarter_id}&category={category}"
+        return site_url(f"/search?quarter={quarter_id}&category={category}")
     raise ValueError(f"Unknown qr_target_type: {qr_target_type}")
+
+
+SHARE_PATH = re.compile(r"^/(?!/)[A-Za-z0-9/_\-.~%?=&]{0,299}$")
+
+
+def share_payload(path: str) -> dict:
+    """{"url", "qr"} for a page on this website: the absolute link plus its QR code as a PNG data URI. Only a path
+    on our own site is accepted, so this can't be used to make QR codes for arbitrary addresses."""
+    if not SHARE_PATH.match(path or ""):
+        raise ValueError("Give a page path on this website, like /en/marketplace/shop/<id>.")
+    import base64
+    url = site_url(path)
+    buffer = io.BytesIO()
+    _generate_qr_image(url).save(buffer, format="PNG")
+    return {"url": url, "qr": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()}
 
 
 def _generate_qr_image(data: str) -> Image.Image:

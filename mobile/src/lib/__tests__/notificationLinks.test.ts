@@ -29,6 +29,11 @@ describe("notificationRoute", () => {
     expect(notificationRoute({ kind: "ride", id: "r1" })).toEqual({ name: "OaziGo", params: undefined });
   });
 
+  it("opens the post for feed activity", () => {
+    expect(notificationRoute({ kind: "post", id: "p1" })).toEqual({ name: "Post", params: { postId: "p1" } });
+    expect(notificationRoute({ kind: "user", id: "u1" })).toEqual({ name: "UserProfile", params: { userId: "u1" } });
+  });
+
   it("has nowhere to go without a usable target", () => {
     expect(notificationRoute(null)).toBeNull();
     expect(notificationRoute(undefined)).toBeNull();

@@ -34,6 +34,10 @@ export function notificationHref(target: NotificationTarget | null | undefined):
       return `/careers?job=${id}`;
     case "ride":
       return "/oazigo/trips";
+    case "post":
+      return `/feed/${id}`;
+    case "user":
+      return `/user/${id}`;
     default:
       return null;
   }

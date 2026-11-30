@@ -15,17 +15,21 @@ from rest_framework.decorators import action
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework.throttling import ScopedRateThrottle
 from oaziland.permissions import IsKycVerified, IsOwnerOrReadOnly
-from .models import TrainingProgram, TrainingEnrollment, TrainingEnrollmentStatus, JobPosting, JobApplication
+from .models import (
+    TrainingProgram, TrainingEnrollment, TrainingEnrollmentStatus, JobPosting, JobApplication, JobAlert, EmployerProfile, ApplicantProfile,
+)
 from .serializers import (
     TrainingProgramSerializer, TrainingEnrollmentSerializer, JobPostingSerializer, JobApplicationSerializer,
-    UpdateApplicationStatusSerializer, ShareJobPostingSerializer, JobApplySerializer,
+    UpdateApplicationStatusSerializer, ShareJobPostingSerializer, JobApplySerializer, JobAlertSerializer,
+    EmployerProfileSerializer, ApplicantProfileSerializer,
 )
 from .services import (
     enroll_in_training, AlreadyEnrolledError, apply_to_job, AlreadyAppliedError, JobNotOpenError, OwnJobError,
-    InvalidCvError, moderate_job_posting_text, withdraw_job_application,
-    close_job_posting, reopen_job_posting,
+    InvalidCvError, InvalidScreeningAnswersError, NoApplicantProfileError, moderate_job_posting_text, withdraw_job_application,
+    close_job_posting, reopen_job_posting, notify_matching_job_alerts, recommended_jobs,
     update_application_status, share_job_posting_via_whatsapp, mark_training_in_progress, drop_training,
     InvalidEnrollmentTransitionError, requires_payment, pay_for_training, CoursePaymentError,
     CoursePaymentInProgressError,
@@ -443,12 +447,19 @@ class JobPostingViewSet(viewsets.ModelViewSet):
         elif self.action == "apply":
             self.throttle_scope = "job_apply"
             throttles.append(ScopedRateThrottle())
+        elif self.action == "record_view":
+            self.throttle_scope = "job_view"
+            throttles.append(ScopedRateThrottle())
         return throttles
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return JobPosting.objects.none()
-        queryset = JobPosting.objects.select_related("quarter__village_or_district", "posted_by").annotate(applications_total=Count("applications"))
+        queryset = (
+            JobPosting.objects.select_related("quarter__village_or_district", "posted_by__employer_profile")
+            .prefetch_related("screening_questions")
+            .annotate(applications_total=Count("applications"))
+        )
         if self.action != "list":
             return queryset
         params = self.request.query_params
@@ -488,7 +499,10 @@ class JobPostingViewSet(viewsets.ModelViewSet):
                 | Q(quarter__name__icontains=text)
                 | Q(quarter__village_or_district__name__icontains=text)
             )
-        return queryset.order_by("-posted_at")
+        # Featured jobs (a paid boost still running) come first, then newest.
+        from django.db.models import Case, IntegerField, Value, When
+        featured_rank = Case(When(featured_until__gt=timezone.now(), then=Value(0)), default=Value(1), output_field=IntegerField())
+        return queryset.order_by(featured_rank, "-posted_at")
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -497,20 +511,55 @@ class JobPostingViewSet(viewsets.ModelViewSet):
             context["my_applications"] = dict(JobApplication.objects.filter(applicant=user).values_list("job_posting_id", "status"))
         return context
 
+    def _moderation_extra(self, data, instance=None) -> str:
+        """Everything besides title/company/description that a poster writes and applicants read."""
+        def pick(key):
+            return data.get(key, getattr(instance, key, "") if instance is not None else "")
+        parts = [pick("requirements"), pick("benefits"), " ".join(pick("skills") or [])]
+        if "screening_questions" in data:
+            parts.extend(q.get("text", "") for q in data["screening_questions"])
+        elif instance is not None:
+            parts.extend(q.text for q in instance.screening_questions.all())
+        return "\n".join(part for part in parts if part)
+
+    @staticmethod
+    def _body(request):
+        """Request data as a plain dict; list fields sent as JSON text inside multipart (when a cover image is attached)
+        are parsed back into lists."""
+        import json
+        data = request.data.dict() if hasattr(request.data, "dict") else dict(request.data)
+        for key in ("skills", "screening_questions"):
+            if isinstance(data.get(key), str):
+                try:
+                    data[key] = json.loads(data[key] or "[]")
+                except ValueError:
+                    data[key] = None  # fails validation with a clear "not a list" error
+        for key in ("min_experience_years", "quarter", "salary_min_xaf", "salary_max_xaf", "closes_at"):
+            if data.get(key) == "":
+                data[key] = None  # what DRF does for blank form input on nullable fields, lost by the dict copy
+        if hasattr(request.data, "get") and request.FILES.get("cover_image"):
+            data["cover_image"] = request.FILES["cover_image"]
+        return data
+
     def create(self, request, *args, **kwargs):
         from trust_safety.services import ContentBlockedError
 
-        serializer = self.get_serializer(data=request.data)
+        serializer = self.get_serializer(data=self._body(request))
         serializer.is_valid(raise_exception=True)
         try:
             moderate_job_posting_text(
                 title=serializer.validated_data.get("title", ""),
                 company_name=serializer.validated_data.get("company_name", ""),
                 description=serializer.validated_data.get("description", ""),
+                extra=self._moderation_extra(serializer.validated_data),
             )
         except ContentBlockedError as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        serializer.save(posted_by=request.user)
+        posting = serializer.save(posted_by=request.user)
+        try:
+            notify_matching_job_alerts(posting)
+        except Exception:  # an alert problem must never undo a published job
+            logger.exception("Job alert fan-out failed for job %s", posting.id)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -518,18 +567,36 @@ class JobPostingViewSet(viewsets.ModelViewSet):
 
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer = self.get_serializer(instance, data=self._body(request), partial=partial)
         serializer.is_valid(raise_exception=True)
         try:
             moderate_job_posting_text(
                 title=serializer.validated_data.get("title", instance.title),
                 company_name=serializer.validated_data.get("company_name", instance.company_name),
                 description=serializer.validated_data.get("description", instance.description),
+                extra=self._moderation_extra(serializer.validated_data, instance),
             )
         except ContentBlockedError as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         self.perform_update(serializer)
         return Response(serializer.data)
+
+    @action(detail=False, methods=["get"], permission_classes=[permissions.IsAuthenticated])
+    def recommended(self, request):
+        """Open jobs similar to what the signed-in user has applied to or set alerts for."""
+        ids = [job.pk for job in recommended_jobs(request.user)]
+        jobs = self.get_queryset().filter(pk__in=ids).order_by("-posted_at")
+        return Response(self.get_serializer(jobs, many=True).data)
+
+    @action(detail=True, methods=["post"], url_path="view", permission_classes=[permissions.AllowAny])
+    def record_view(self, request, pk=None):
+        """Counts one open of the job's page (the poster's own opens don't count). Called by the clients, not by
+        the plain GET, so server-side page renders and link previews don't inflate the number."""
+        from django.db.models import F
+        posting = self.get_object()
+        if not (request.user.is_authenticated and request.user.id == posting.posted_by_id):
+            JobPosting.objects.filter(pk=posting.pk).update(view_count=F("view_count") + 1)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(
         detail=True,
@@ -548,8 +615,10 @@ class JobPostingViewSet(viewsets.ModelViewSet):
                 cover_message=input_serializer.validated_data["cover_message"],
                 cv_file=input_serializer.validated_data.get("cv_file"),
                 years_experience=input_serializer.validated_data.get("years_experience"),
+                screening_answers=input_serializer.validated_data.get("screening_answers"),
+                use_profile=input_serializer.validated_data.get("use_profile", False),
             )
-        except InvalidCvError as e:
+        except (InvalidCvError, InvalidScreeningAnswersError, NoApplicantProfileError) as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except AlreadyAppliedError as e:
             return Response({"detail": str(e)}, status=status.HTTP_409_CONFLICT)
@@ -559,6 +628,28 @@ class JobPostingViewSet(viewsets.ModelViewSet):
             return Response({"detail": str(e)}, status=status.HTTP_403_FORBIDDEN)
         certs = _certificates_by_user([request.user.id])
         return Response(JobApplicationSerializer(application, context={"certificates_by_user": certs}).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
+    def feature(self, request, pk=None):
+        """The poster buys a Featured boost for this job, paid from the wallet or by Mobile Money (see boosts.py)."""
+        from marketplace.boosts import BoostError
+        from marketplace.serializers import BoostListingSerializer
+        from payments.gateways import get_active_gateway
+        from .boosts import feature_job
+
+        posting = self.get_object()
+        data = BoostListingSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            posting, price = feature_job(
+                job=posting, user=request.user, duration_unit=data.validated_data["duration_unit"],
+                quantity=data.validated_data["quantity"], pay_with=data.validated_data["pay_with"],
+                phone_number=data.validated_data["phone_number"],
+                payment_gateway=get_active_gateway() if data.validated_data["pay_with"] == "MOMO" else None,
+            )
+        except BoostError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"id": str(posting.id), "featured_until": posting.featured_until.isoformat(), "price_xaf": str(price)})
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def close(self, request, pk=None):
@@ -585,8 +676,30 @@ class JobPostingViewSet(viewsets.ModelViewSet):
         posting = self.get_object()
         if posting.posted_by_id != request.user.id:
             return Response({"detail": "Only the job's poster can view its applications."}, status=status.HTTP_403_FORBIDDEN)
-        apps = list(posting.applications.select_related("applicant", "job_posting").order_by("-applied_at"))
+        params = request.query_params
+        queryset = posting.applications.select_related("applicant", "job_posting")
+        if params.get("status"):
+            queryset = queryset.filter(status=params["status"])
+        if params.get("has_cv") in ("1", "true"):
+            queryset = queryset.exclude(cv_file="")
+        if params.get("min_years", "").isdigit():
+            queryset = queryset.filter(years_experience__gte=int(params["min_years"]))
+        name = (params.get("q") or "").strip()
+        if name:
+            queryset = queryset.filter(
+                Q(applicant__first_name__icontains=name) | Q(applicant__last_name__icontains=name) | Q(applicant__username__icontains=name)
+            )
+        apps = list(queryset.order_by("-applied_at"))
+        if params.get("screening") == "passed":
+            apps = [a for a in apps if all(x.get("meets_ideal", True) for x in a.screening_answers or [])]
         certs = _certificates_by_user([a.applicant_id for a in apps])
+        if params.get("ordering") == "best":
+            # Applicants who gave the answers the poster hoped for come first, then more experience, then more certificates.
+            apps.sort(key=lambda a: (
+                not all(x.get("meets_ideal", True) for x in a.screening_answers or []),
+                -(a.years_experience if a.years_experience is not None else -1),
+                -len(certs.get(a.applicant_id, [])),
+            ))
         return Response(JobApplicationSerializer(apps, many=True, context={"certificates_by_user": certs}).data)
 
     @action(
@@ -670,6 +783,118 @@ class MyJobApplicationViewSet(viewsets.ReadOnlyModelViewSet):
         except JobNotOpenError as e:
             return Response({"detail": str(e)}, status=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MyEmployerProfileView(APIView):
+    """GET/PUT/PATCH /api/my-employer-profile/ — the signed-in poster's company page (logo, about, website)."""
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    def get(self, request):
+        profile = EmployerProfile.objects.filter(user=request.user).first()
+        if profile is None:
+            return Response({"detail": "You haven't set up a company profile yet."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(EmployerProfileSerializer(profile, context={"request": request}).data)
+
+    def _save(self, request, partial):
+        profile = EmployerProfile.objects.filter(user=request.user).first()
+        serializer = EmployerProfileSerializer(profile, data=request.data, partial=partial and profile is not None, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(user=request.user) if profile is None else serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED if profile is None else status.HTTP_200_OK)
+
+    def put(self, request):
+        return self._save(request, partial=False)
+
+    def patch(self, request):
+        return self._save(request, partial=True)
+
+
+class JobFeatureOptionsView(APIView):
+    """The Featured-job lengths on sale and their unit prices (set by admins in the pricing editor)."""
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        from .boosts import feature_options
+        return Response({"options": feature_options()})
+
+
+class MyApplicantProfileView(APIView):
+    """GET/PUT/PATCH/DELETE /api/my-applicant-profile/ — the signed-in job seeker's reusable profile."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        profile = ApplicantProfile.objects.filter(user=request.user).first()
+        if profile is None:
+            return Response({"detail": "You haven't created a profile yet."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(ApplicantProfileSerializer(profile).data)
+
+    def _save(self, request, partial):
+        profile = ApplicantProfile.objects.filter(user=request.user).first()
+        serializer = ApplicantProfileSerializer(profile, data=request.data, partial=partial and profile is not None)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(user=request.user) if profile is None else serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED if profile is None else status.HTTP_200_OK)
+
+    def put(self, request):
+        return self._save(request, partial=False)
+
+    def patch(self, request):
+        return self._save(request, partial=True)
+
+    def delete(self, request):
+        ApplicantProfile.objects.filter(user=request.user).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PublicEmployerView(APIView):
+    """GET /api/employers/<user id>/ — a company's public page: its profile and every job it currently has open.
+    The id is the poster's user id (already public as a job's `posted_by`), so jobs can link straight to it."""
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, user_id):
+        profile = EmployerProfile.objects.select_related("user").filter(user_id=user_id).first()
+        if profile is None:
+            return Response({"detail": "This company has no public page."}, status=status.HTTP_404_NOT_FOUND)
+        user = request.user
+        if user.is_authenticated and user.id != profile.user_id:
+            from engagement.services import is_blocked_either_way
+            if is_blocked_either_way(profile.user, user):
+                return Response({"detail": "This company has no public page."}, status=status.HTTP_404_NOT_FOUND)
+        jobs = (
+            JobPosting.objects.filter(posted_by_id=profile.user_id, status="OPEN")
+            .filter(Q(closes_at__isnull=True) | Q(closes_at__gt=timezone.now()))
+            .select_related("quarter__village_or_district", "posted_by__employer_profile")
+            .prefetch_related("screening_questions")
+            .annotate(applications_total=Count("applications"))
+            .order_by("-posted_at")
+        )
+        context = {"request": request}
+        if user.is_authenticated:
+            context["my_applications"] = dict(JobApplication.objects.filter(applicant=user).values_list("job_posting_id", "status"))
+        data = EmployerProfileSerializer(profile, context=context).data
+        data["id"] = str(profile.user_id)
+        data["jobs"] = JobPostingSerializer(jobs, many=True, context=context).data
+        return Response(data)
+
+
+class JobAlertViewSet(viewsets.ModelViewSet):
+    """A user's own saved job searches; matching new jobs notify them."""
+    serializer_class = JobAlertSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = None
+    MAX_ALERTS = 10
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return JobAlert.objects.none()
+        return JobAlert.objects.filter(user=self.request.user).select_related("quarter")
+
+    def perform_create(self, serializer):
+        if self.get_queryset().count() >= self.MAX_ALERTS:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"detail": f"You can have at most {self.MAX_ALERTS} job alerts."})
+        serializer.save(user=self.request.user)
 
 
 class CertificateView(viewsets.ViewSet):

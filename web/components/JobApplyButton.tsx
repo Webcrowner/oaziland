@@ -2,7 +2,8 @@
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
-import { applyToJob } from "@/lib/api";
+import { applyToJob, getMyApplicantProfile, type ApplicantProfile, type JobScreeningQuestion } from "@/lib/api";
+import ApplicantProfileDialog from "@/components/ApplicantProfileDialog";
 import { refreshMyJobApplications, useMyJobApplications } from "@/components/useMyJobApplications";
 import { IconFileText, IconUpload, IconX } from "@/components/Icons";
 
@@ -11,9 +12,17 @@ const MAX_CV_BYTES = 5 * 1024 * 1024; // 5 MB
 
 /**
  * Interactive job application sheet: lets a candidate attach a private PDF CV (up to 5 MB),
- * state their years of relevant experience, and write a cover message.
+ * state their years of relevant experience, answer the poster's screening questions, and write a cover message.
  */
-export default function JobApplyButton({ jobId, applyLabel }: { jobId: string; applyLabel: string }) {
+export default function JobApplyButton({
+  jobId,
+  applyLabel,
+  questions = [],
+}: {
+  jobId: string;
+  applyLabel: string;
+  questions?: JobScreeningQuestion[];
+}) {
   const t = useTranslations("CareersPage");
   const router = useRouter();
   const mine = useMyJobApplications();
@@ -21,6 +30,10 @@ export default function JobApplyButton({ jobId, applyLabel }: { jobId: string; a
 
   const [coverMessage, setCoverMessage] = useState("");
   const [yearsExperience, setYearsExperience] = useState("");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [profile, setProfile] = useState<ApplicantProfile | null>(null);
+  const [useProfile, setUseProfile] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [cvFile, setCvFile] = useState<File | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [status, setStatus] = useState<"idle" | "submitting" | "applied" | "error">("idle");
@@ -43,10 +56,28 @@ export default function JobApplyButton({ jobId, applyLabel }: { jobId: string; a
     setCvFile(file);
   }
 
+  function openForm() {
+    setShowForm(true);
+    const token = localStorage.getItem("access_token");
+    if (!token) return;
+    void getMyApplicantProfile(token)
+      .then((p) => {
+        setProfile(p);
+        if (p) setUseProfile(true);
+      })
+      .catch(() => undefined);
+  }
+
   async function handleApply() {
     const token = localStorage.getItem("access_token");
     if (!token) {
       router.push("/login");
+      return;
+    }
+    const missing = questions.find((q) => q.required && q.id && !(answers[q.id] ?? "").trim());
+    if (missing) {
+      setErrorText(t("answerRequired", { question: missing.text }));
+      setStatus("error");
       return;
     }
     setStatus("submitting");
@@ -59,6 +90,8 @@ export default function JobApplyButton({ jobId, applyLabel }: { jobId: string; a
           coverMessage: coverMessage.trim(),
           yearsExperience: parsedYears !== null && !Number.isNaN(parsedYears) ? parsedYears : null,
           cvFile,
+          screeningAnswers: answers,
+          useProfile: useProfile && profile !== null,
         },
         token,
       );
@@ -94,7 +127,7 @@ export default function JobApplyButton({ jobId, applyLabel }: { jobId: string; a
     return (
       <button
         type="button"
-        onClick={() => setShowForm(true)}
+        onClick={openForm}
         className="inline-flex items-center justify-center rounded-full bg-slate-900 px-6 py-2.5 text-sm font-bold text-amber-300 shadow-sm hover:bg-slate-800 transition-colors cursor-pointer"
       >
         {applyLabel}
@@ -104,6 +137,38 @@ export default function JobApplyButton({ jobId, applyLabel }: { jobId: string; a
 
   return (
     <div className="w-full rounded-2xl border border-slate-200 bg-slate-50/90 p-4 sm:p-5 flex flex-col gap-3.5">
+      <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
+        {profile ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-2 font-bold text-slate-800">
+              <input type="checkbox" checked={useProfile} onChange={(e) => setUseProfile(e.target.checked)} />
+              {t("applyWithProfile")}
+              <span className="font-medium text-slate-500">— {profile.headline}</span>
+            </label>
+            <button type="button" onClick={() => setProfileOpen(true)} className="font-bold text-slate-700 underline cursor-pointer">
+              {t("editProfile")}
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-slate-600">{t("noProfileHint")}</span>
+            <button type="button" onClick={() => setProfileOpen(true)} className="rounded-full bg-slate-900 px-3.5 py-1 font-bold text-amber-300 hover:bg-slate-800 cursor-pointer">
+              {t("createProfile")}
+            </button>
+          </div>
+        )}
+      </div>
+      {profileOpen && (
+        <ApplicantProfileDialog
+          initial={profile}
+          onClose={() => setProfileOpen(false)}
+          onSaved={(saved) => {
+            setProfile(saved);
+            setUseProfile(true);
+            setProfileOpen(false);
+          }}
+        />
+      )}
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-[1.5fr_1fr]">
         {/* Private PDF CV upload */}
         <div>
@@ -172,6 +237,56 @@ export default function JobApplyButton({ jobId, applyLabel }: { jobId: string; a
           />
         </div>
       </div>
+
+      {questions.length > 0 && (
+        <fieldset className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <legend className="px-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">{t("screeningTitle")}</legend>
+          <div className="flex flex-col gap-3">
+            {questions.map((q) => {
+              if (!q.id) return null;
+              const id = q.id;
+              return (
+                <div key={id}>
+                  <p className="text-sm font-semibold text-slate-800">
+                    {q.text}
+                    {q.required && <span className="text-red-600"> *</span>}
+                  </p>
+                  {q.kind === "YES_NO" ? (
+                    <div role="radiogroup" aria-label={q.text} className="mt-1.5 flex gap-2">
+                      {(["yes", "no"] as const).map((value) => (
+                        <label
+                          key={value}
+                          className={`cursor-pointer rounded-full border px-4 py-1 text-xs font-bold ${
+                            answers[id] === value ? "border-slate-900 bg-slate-900 text-amber-300" : "border-slate-300 bg-white text-slate-700"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`q-${id}`}
+                            value={value}
+                            checked={answers[id] === value}
+                            onChange={() => setAnswers((prev) => ({ ...prev, [id]: value }))}
+                            className="sr-only"
+                          />
+                          {t(value === "yes" ? "idealYes" : "idealNo")}
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <input
+                      aria-label={q.text}
+                      maxLength={500}
+                      value={answers[id] ?? ""}
+                      onChange={(e) => setAnswers((prev) => ({ ...prev, [id]: e.target.value }))}
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-400/15"
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
 
       <div>
         <label

@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useState, useEffect, Suspense } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
@@ -136,13 +137,11 @@ function RegisterForm() {
               </label>
               <div className="relative flex items-center">
                 <IconPhoneCall size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
-                <input
-                  type="tel"
-                  placeholder="+237 6..."
+                <PhoneInput
                   required
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-3.5 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-3.5 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus-within:ring-2 focus-within:ring-amber-500/20 focus-within:border-amber-500 transition-all"
                   value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  onChange={(phone) => setForm({ ...form, phone })}
                 />
               </div>
             </div>

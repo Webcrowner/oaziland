@@ -4,6 +4,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { setupMfa, verifyMfa, getMfaStatus, getPublicFeatures, type PublicFeatures } from "../lib/api";
 import { useI18n } from "../i18n";
+import PhoneInput from "../components/PhoneInput";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MfaSetup">;
 
@@ -102,7 +103,7 @@ export default function MfaSetupScreen({ navigation }: Props) {
               <TouchableOpacity
                 key={type}
                 style={[styles.toggle, mfaType === type && styles.toggleSelected]}
-                onPress={() => setMfaType(type)}
+                onPress={() => { if (type !== mfaType) setDestination(""); setMfaType(type); }}
               >
                 <Text style={[styles.toggleText, mfaType === type && styles.toggleTextSelected]}>
                   {type === "SMS_OTP" ? t("auth.mfaSms") : t("auth.mfaEmail")}
@@ -111,14 +112,17 @@ export default function MfaSetupScreen({ navigation }: Props) {
             ))}
           </View>
 
-          <TextInput
-            style={styles.input}
-            keyboardType={mfaType === "SMS_OTP" ? "phone-pad" : "email-address"}
-            value={destination}
-            onChangeText={setDestination}
-            placeholder={mfaType === "SMS_OTP" ? t("auth.mfaPhonePlaceholder") : t("auth.mfaEmailPlaceholder")}
-          />
-
+          {mfaType === "SMS_OTP" ? (
+            <PhoneInput style={styles.input} accessibilityLabel={t("auth.mfaPhonePlaceholder")} value={destination} onChangeText={setDestination} />
+          ) : (
+            <TextInput
+              style={styles.input}
+              keyboardType="email-address"
+              value={destination}
+              onChangeText={setDestination}
+              placeholder={t("auth.mfaEmailPlaceholder")}
+            />
+          )}
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
           <TouchableOpacity style={styles.submitButton} onPress={handleSendCode} disabled={loading || !destination}>

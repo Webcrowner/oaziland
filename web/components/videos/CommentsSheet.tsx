@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { addPostComment, deletePostComment, getPostComments, type PostComment, type ReelPost } from "@/lib/api";
 import ReportContentButton from "@/components/ReportContentButton";
+import Avatar from "@/components/Avatar";
 import { IconX } from "@/components/Icons";
 
 /** Bottom sheet on phones, side panel on desktop — comments for one video. */
@@ -90,11 +91,17 @@ export default function CommentsSheet({
           {comments?.length === 0 && <li className="py-6 text-center text-sm text-slate-500">{t("noComments")}</li>}
           {comments?.map((comment) => (
             <li key={comment.id} className="flex gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-amber-300">
-                {(comment.author_name.charAt(0) || "?").toUpperCase()}
-              </span>
+              <Link href={`/videos/creator/${comment.author}`} aria-label={comment.author_name} className="shrink-0">
+                <Avatar
+                  src={comment.author_avatar}
+                  name={comment.author_name}
+                  className="h-8 w-8 rounded-full bg-slate-900 text-xs font-bold text-amber-300"
+                />
+              </Link>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-slate-500">{comment.author_name}</p>
+                <p className="text-xs font-bold text-slate-500">
+                  <Link href={`/videos/creator/${comment.author}`} className="hover:underline">{comment.author_name}</Link>
+                </p>
                 <p className="whitespace-pre-wrap break-words text-sm text-slate-900">{comment.text}</p>
               </div>
               {comment.is_mine ? (

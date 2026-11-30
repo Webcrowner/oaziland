@@ -21,6 +21,18 @@ export default function VenueSpacesBooking({ venue }: { venue: Venue }) {
           <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
             <div>
               <p className="font-semibold text-[var(--navy)]">{s.space_name}</p>
+              {(s.photos ?? []).length > 0 && (
+                <ul className="mt-2 flex gap-1.5 overflow-x-auto" aria-label={t("photosOf", { name: s.space_name })}>
+                  {(s.photos ?? []).map((photo, index) => (
+                    <li key={photo.id} className="shrink-0">
+                      <a href={photo.url} target="_blank" rel="noopener noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={photo.url} alt={t("photoAlt", { name: s.space_name, number: index + 1 })} className="h-16 w-24 rounded-lg object-cover" loading="lazy" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <p className="text-gray-500 text-xs mt-0.5">
                 {[
                   s.capacity_theatre ? `${s.capacity_theatre} ${tDetail("theatre")}` : "",

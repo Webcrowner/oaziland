@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -18,6 +19,7 @@ import LuggageDetails from "@/components/oazigo/LuggageDetails";
 import { RideStatusBadge, TripProgress } from "./RideStatus";
 import RideReasonForm from "./RideReasonForm";
 import RideIssueForm from "./RideIssueForm";
+import EmergencyCallButtons from "./EmergencyCallButtons";
 
 export default function TripCard({ ride }: { ride: RideBookingItem }) {
   const t = useTranslations("OaziGoPage");
@@ -306,7 +308,7 @@ export default function TripCard({ ride }: { ride: RideBookingItem }) {
       {paying && (
         <div className="mt-3 flex flex-col sm:flex-row gap-2">
           <div className="relative sm:flex-1">
-            <input placeholder={t("phoneNumberPlaceholder")} value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} className={`${inputCls} w-full pr-14`} />
+            <PhoneInput aria-label={t("phoneNumberPlaceholder")} value={phoneNumber} onChange={setPhoneNumber} className={`${inputCls} w-full pr-14`} />
             <MomoBadges size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
           </div>
           <button onClick={handleComplete} disabled={!phoneNumber} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">{t("pay")}</button>
@@ -319,6 +321,7 @@ export default function TripCard({ ride }: { ride: RideBookingItem }) {
             🆘 {t("sosButton")}
           </button>
           {sosText && <p className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">{sosText}</p>}
+          <EmergencyCallButtons className="mt-2" />
         </div>
       )}
 

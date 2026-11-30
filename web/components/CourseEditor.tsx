@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
 import {
@@ -8,7 +8,7 @@ import {
   listCourseStaff, assignCourseStaff, removeCourseStaff, listCourseLearners, completeCourseLearner,
   listCourseSubmissions, openCourseSubmission, reviewCourseSubmission,
   type ManageCourse, type ManageLesson, type ManageQuestion, type ManageChoice, type LessonKind, type QuestionKind, type QuestionInput,
-  type CourseStaffMember, type CourseLearnerRow, type LessonInput, type CourseSubmissionRow,
+  type CourseStaffMember, type CourseLearnerRow, type LessonInput, type CourseSubmissionRow, checkLessonVideo,
 } from "@/lib/api";
 import { TRAINING_CATEGORIES } from "@/lib/trainingCategories";
 import CourseAnalyticsPanel from "@/components/CourseAnalyticsPanel";
@@ -140,7 +140,9 @@ function SubmissionCard({ row, courseId, onDone }: { row: CourseSubmissionRow; c
   );
 }
 
-function LessonForm({ initial, onSave, onCancel }: { initial?: ManageLesson; onSave: (input: LessonInput) => Promise<void>; onCancel: () => void }) {
+type SaveOptions = { onProgress: (percent: number) => void; signal: AbortSignal };
+
+function LessonForm({ initial, onSave, onCancel }: { initial?: ManageLesson; onSave: (input: LessonInput, options: SaveOptions) => Promise<void>; onCancel: () => void }) {
   const t = useTranslations("CourseManage");
   const [f, setF] = useState({
     title: initial?.title ?? "", kind: (initial?.kind ?? "TEXT") as LessonKind, content_text: initial?.content_text ?? "",
@@ -152,20 +154,41 @@ function LessonForm({ initial, onSave, onCancel }: { initial?: ManageLesson; onS
   const [removeVideo, setRemoveVideo] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [percent, setPercent] = useState(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  function pickVideo(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    setRemoveVideo(false);
+    setError("");
+    const problem = file ? checkLessonVideo(file) : null;
+    if (file && problem) {
+      e.target.value = "";
+      setVideo(null);
+      setError(problem.code === "unsupported" ? t("videoWrongType") : t("videoTooBig", { size: problem.sizeMb, limit: problem.limitMb }));
+      return;
+    }
+    setVideo(file);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
+    setPercent(0);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       await onSave({
         ...f,
         ...(pdf ? { pdf_file: pdf } : {}),
         ...(video ? { video_file: video } : removeVideo ? { remove_video_file: true } : {}),
-      });
+      }, { onProgress: setPercent, signal: controller.signal });
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("actionFailed"));
+      if (err instanceof DOMException && err.name === "AbortError") setError(t("uploadCancelled"));
+      else setError(err instanceof Error ? err.message : t("actionFailed"));
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   }
@@ -182,7 +205,7 @@ function LessonForm({ initial, onSave, onCancel }: { initial?: ManageLesson; onS
           <p className="text-center text-xs text-gray-500">{t("videoOr")}</p>
           <label className="text-sm">
             {t("videoUpload")}
-            <input type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" onChange={(e) => { setVideo(e.target.files?.[0] ?? null); setRemoveVideo(false); }} className="mt-1 block text-sm" />
+            <input type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" onChange={pickVideo} disabled={busy} className="mt-1 block text-sm" />
           </label>
           {initial?.video_file_url && (
             <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -232,9 +255,22 @@ function LessonForm({ initial, onSave, onCancel }: { initial?: ManageLesson; onS
         </label>
       )}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {busy && video && (
+        <div className="grid gap-1" aria-live="polite">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+            <span className="truncate">{video.name}</span>
+            <span className="shrink-0">{percent < 100 ? `${percent}%` : t("videoFinishing")}</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("videoUploading")}>
+            <div className="h-full rounded-full bg-amber-500 transition-[width] duration-200" style={{ width: `${percent}%` }} />
+          </div>
+        </div>
+      )}
       <div className="flex gap-2">
-        <button disabled={busy} className="rounded bg-[var(--navy)] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">{t("save")}</button>
-        <button type="button" onClick={onCancel} className="rounded border px-3 py-1.5 text-sm">{t("cancel")}</button>
+        <button disabled={busy} className="rounded bg-[var(--navy)] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">{busy && video ? t("videoUploading") : t("save")}</button>
+        {busy && video
+          ? <button type="button" onClick={() => abortRef.current?.abort()} className="rounded border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700">{t("cancelUpload")}</button>
+          : <button type="button" onClick={onCancel} className="rounded border px-3 py-1.5 text-sm">{t("cancel")}</button>}
       </div>
     </form>
   );
@@ -442,7 +478,7 @@ export default function CourseEditor({ courseId }: { courseId: string }) {
                 {m.lessons.map((l) => (
                   <li key={l.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
                     {editing === `lesson:${l.id}` ? (
-                      <LessonForm initial={l} onCancel={() => setEditing(null)} onSave={async (input) => { const tk = token(); if (!tk) return; await updateCourseLesson(l.id, input, tk); setEditing(null); await reload(); }} />
+                      <LessonForm initial={l} onCancel={() => setEditing(null)} onSave={async (input, options) => { const tk = token(); if (!tk) return; await updateCourseLesson(l.id, input, tk, options); setEditing(null); await reload(); }} />
                     ) : (
                       <div className="flex items-center gap-2 text-sm">
                         <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase">{t(`kind${l.kind}`)}</span>
@@ -497,7 +533,7 @@ export default function CourseEditor({ courseId }: { courseId: string }) {
                 ))}
               </ul>
               {canEdit && (editing === `newlesson:${m.id}` ? (
-                <div className="mt-3"><LessonForm onCancel={() => setEditing(null)} onSave={async (input) => { const tk = token(); if (!tk) return; await createCourseLesson({ ...input, module: m.id }, tk); setEditing(null); await reload(); }} /></div>
+                <div className="mt-3"><LessonForm onCancel={() => setEditing(null)} onSave={async (input, options) => { const tk = token(); if (!tk) return; await createCourseLesson({ ...input, module: m.id }, tk, options); setEditing(null); await reload(); }} /></div>
               ) : (
                 <button onClick={() => setEditing(`newlesson:${m.id}`)} className="mt-4 rounded-xl border border-dashed border-slate-300 px-4 py-2 text-sm font-semibold text-[var(--navy)] transition hover:border-[var(--navy)] hover:bg-slate-50">+ {t("addLesson")}</button>
               ))}

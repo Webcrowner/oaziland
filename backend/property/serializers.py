@@ -57,8 +57,14 @@ class ListerRatingSerializerMixin(serializers.Serializer):
 
 
 class OwnerRoleSerializerMixin(ListerRatingSerializerMixin):
-    """Exposes whether the asset's owner is a landlord, an agent or an agency member, same rule as Listing.lister_role."""
+    """Exposes whether the asset's owner is a landlord, an agent or an agency member, same rule as Listing.lister_role,
+    and whether the place is live, unlisted by its owner or taken down by support."""
     lister_role = serializers.SerializerMethodField()
+    listing_state = serializers.SerializerMethodField()
+
+    def get_listing_state(self, obj) -> str:
+        from .listing_state import listing_state
+        return listing_state(obj)
 
     def get_lister_role(self, obj) -> str:
         if getattr(obj.owner, "is_platform_account", False):

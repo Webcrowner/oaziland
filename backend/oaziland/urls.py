@@ -17,7 +17,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from identity.views import (
     RegisterView, MyProfileView, MfaSetupView, MfaVerifyView, MyMfaStatusView, MyReferralCodeView,
     MyKycView, ChangePasswordView, PasswordResetRequestView, PasswordResetConfirmView, LoginView, RefreshView, MfaLoginView,
-    AdminKYCReviewViewSet, UserPublicIndexView, DevRoleSwitchView,
+    AdminKYCReviewViewSet, UserPublicIndexView, UserListerCardView, DevRoleSwitchView, AddRoleView,
 )
 from geo.views import QuarterViewSet, AreaSuggestionView, AdminAreaSuggestionViewSet
 from property.views import ListingViewSet, HouseViewSet, ShopViewSet, MyLandlordPortfolioView, MyListingsView
@@ -61,14 +61,14 @@ from monetization.views import (
 from uploads.views import MediaUploadView
 from visitors.views import RecordVisitView, AdminVisitorSummaryView
 from finance.views import PropertyValuationView, AffordabilityEstimateView, MyEarningsReportView, CurrencyConversionView
-from flyers.views import FlyerViewSet
+from flyers.views import FlyerViewSet, ShareLinkView
 from property_management.views import (
     MaintenanceRequestViewSet, TenantScreeningRequestViewSet, AgentSafetyCheckInViewSet, LeaseViewSet, OpenDisputeView,
     DisputeMessagesView,
 )
 from marketplace.views import (
     WarehouseListingViewSet, StoreListingViewSet, BusinessListingViewSet, CarListingViewSet, GoodsListingViewSet, RideViewSet, ListingConditionView, MarketplaceOrderViewSet, MarketplaceOfferViewSet, MarketplaceBoostOptionsView,
-    MyDriverProfileView, MyDriverLocationView, MyVehicleViewSet, AdminDriverViewSet, MyEmergencyContactView, AdminSosRideViewSet, MarketplaceFeedView, MarketplaceSellerView,
+    MyDriverProfileView, MyDriverLocationView, MyDriverSosView, MyVehicleViewSet, AdminDriverViewSet, MyEmergencyContactView, AdminSosRideViewSet, AdminDriverSosViewSet, MarketplaceFeedView, MarketplaceSellerView,
     AdminRideViewSet, AdminRideIssueViewSet,
 )
 from marketplace.seller_views import SellerDashboardView, SellerPayoutsView, SellerSalesCsvView
@@ -84,7 +84,7 @@ from services.views import (
 )
 from catalogue.views import PartnerServiceCategoryViewSet, RequestPartnerServiceView, MyPartnerServiceRequestsView
 from engagement.views import ContactMessageView, MyBadgesView, MySupportTicketsView, SupportTicketDetailView, AnonymousChatbotView, PublicFaqListView, AdminFaqViewSet, BlockUserView, MyBlockedUsersView, AdminSupportTicketViewSet, AdminContactMessageViewSet, MyVerificationRequestsView
-from careers.views import TrainingProgramViewSet, MyEnrollmentViewSet, JobPostingViewSet, MyJobApplicationViewSet
+from careers.views import TrainingProgramViewSet, MyEnrollmentViewSet, JobPostingViewSet, MyJobApplicationViewSet, JobAlertViewSet, MyEmployerProfileView, PublicEmployerView, MyApplicantProfileView, JobFeatureOptionsView
 from agency.views import (
     AgentPublicProfileView, AgencyPublicProfileView, MyAgentDashboardView, MyAgencyDashboardView, AgentDirectoryView,
     AgencyDirectoryView, AgencyAddAgentView, AgencyRemoveAgentView, AgentListingsView, MyAgentProfileView,
@@ -115,6 +115,7 @@ router.register(r"rides", RideViewSet, basename="ride")
 router.register(r"my-vehicles", MyVehicleViewSet, basename="my-vehicle")
 router.register(r"admin/drivers", AdminDriverViewSet, basename="admin-driver")
 router.register(r"admin/sos-rides", AdminSosRideViewSet, basename="admin-sos-ride")
+router.register(r"admin/driver-sos", AdminDriverSosViewSet, basename="admin-driver-sos")
 router.register(r"admin/rides", AdminRideViewSet, basename="admin-ride")
 router.register(r"admin/ride-issues", AdminRideIssueViewSet, basename="admin-ride-issue")
 router.register(r"admin/technicians", AdminTechnicianViewSet, basename="admin-technician")
@@ -178,6 +179,7 @@ router.register(r"manage/lessons", LessonEditorViewSet, basename="manage-lesson"
 router.register(r"manage/questions", QuestionEditorViewSet, basename="manage-question")
 router.register(r"jobs", JobPostingViewSet, basename="job")
 router.register(r"my-job-applications", MyJobApplicationViewSet, basename="my-job-application")
+router.register(r"job-alerts", JobAlertViewSet, basename="job-alert")
 router.register(r"saved-searches", SavedSearchViewSet, basename="saved-search")
 router.register(r"my-notifications", MyNotificationViewSet, basename="my-notification")
 
@@ -227,6 +229,7 @@ urlpatterns = [
     path('api/auth/me/', MyProfileView.as_view(), name='my_profile'),
     path('api/area-suggestions/', AreaSuggestionView.as_view(), name='area-suggestions'),
     path('api/auth/dev-switch-role/', DevRoleSwitchView.as_view(), name='dev-switch-role'),
+    path('api/auth/roles/', AddRoleView.as_view(), name='add-role'),
     path('api/auth/mfa/setup/', MfaSetupView.as_view(), name='mfa-setup'),
     path('api/auth/mfa/verify/', MfaVerifyView.as_view(), name='mfa-verify'),
     path('api/auth/mfa/login/', MfaLoginView.as_view(), name='mfa-login'),
@@ -236,6 +239,11 @@ urlpatterns = [
     path('api/auth/change-password/', ChangePasswordView.as_view(), name='change-password'),
     path('api/auth/password-reset/request/', PasswordResetRequestView.as_view(), name='password-reset-request'),
     path('api/auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='password-reset-confirm'),
+    path('api/share-link/', ShareLinkView.as_view(), name='share-link'),
+    path('api/my-employer-profile/', MyEmployerProfileView.as_view(), name='my-employer-profile'),
+    path('api/my-applicant-profile/', MyApplicantProfileView.as_view(), name='my-applicant-profile'),
+    path('api/job-feature-options/', JobFeatureOptionsView.as_view(), name='job-feature-options'),
+    path('api/employers/<uuid:user_id>/', PublicEmployerView.as_view(), name='public-employer'),
     path('api/my-presence-settings/', MyPresenceSettingsView.as_view(), name='my-presence-settings'),
     path('api/presence/heartbeat/', PresenceHeartbeatView.as_view(), name='presence-heartbeat'),
     path('api/presence/offline/', PresenceOfflineView.as_view(), name='presence-offline'),
@@ -299,6 +307,7 @@ urlpatterns = [
     path('api/my-referrals/', MyReferralsView.as_view(), name='my-referrals'),
     path('api/my-driver-profile/', MyDriverProfileView.as_view(), name='my-driver-profile'),
     path('api/my-driver-profile/location/', MyDriverLocationView.as_view(), name='my-driver-location'),
+    path('api/my-driver-profile/sos/', MyDriverSosView.as_view(), name='my-driver-sos'),
     path('api/my-emergency-contact/', MyEmergencyContactView.as_view(), name='my-emergency-contact'),
     path('api/content-reports/', FileContentReportView.as_view(), name='file-content-report'),
     path('api/admin/greeting-settings/', AdminGreetingSettingsView.as_view(), name='admin-greeting-settings'),
@@ -319,6 +328,7 @@ urlpatterns = [
 
     # Public User Role Index / Portfolio Hub
     path('api/users/<uuid:user_id>/index/', UserPublicIndexView.as_view(), name='user-public-index'),
+    path('api/users/<uuid:user_id>/lister-card/', UserListerCardView.as_view(), name='user-lister-card'),
 
     # Agent/agency profiles — public (anyone) and the private dashboard.
     path('api/agents/<uuid:user_id>/profile/', AgentPublicProfileView.as_view(), name='agent-public-profile'),

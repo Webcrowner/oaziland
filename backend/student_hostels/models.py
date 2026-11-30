@@ -104,6 +104,8 @@ class StudentHostel(Building):
     listed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="hostels_listed_for_landlords",
     )
+    # New hostels wait for an Oaziland admin to review them before students can see or book them.
+    verified = models.BooleanField(default=False)
     property_type = models.CharField(max_length=25, choices=HostelPropertyType.choices, default=HostelPropertyType.BLOCK)
     institution_partnerships = models.ManyToManyField(PartnerInstitution, blank=True, related_name="partner_hostels")
 

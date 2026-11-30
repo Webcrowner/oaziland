@@ -465,8 +465,9 @@ def raise_sos(*, ride, user, latitude=None, longitude=None, note=""):
     ride.refresh_from_db()
 
     vehicle = ride.vehicle
+    role = "Driver" if user.id == ride.driver_id else "Rider"
     lines = [
-        f"{user.full_name or user.username} ({user.phone}) raised an SOS on a ride.",
+        f"{role} {user.full_name or user.username} ({user.phone}) raised an SOS on a ride.",
         f"Route: {ride.pickup_description} → {ride.dropoff_description}.",
         f"Rider: {ride.rider.full_name or ride.rider.username} ({ride.rider.phone}).",
     ]
@@ -479,7 +480,7 @@ def raise_sos(*, ride, user, latitude=None, longitude=None, note=""):
     if note:
         lines.append(f"Note: {note}")
 
-    from notifications.services import notify, is_delivery_live
+    from notifications.services import notify
 
     contact_result = None
     contact = getattr(user, "ride_emergency_contact", None)
@@ -495,27 +496,102 @@ def raise_sos(*, ride, user, latitude=None, longitude=None, note=""):
         if note:
             to_contact.append(f"Note: {note}")
         to_contact.append(f"Try calling them on {user.phone}, or contact local emergency services.")
-        # "sent" only when a real SMS provider carried it; the sandbox stand-in records the message but sends nothing.
-        delivery = "not_delivered"
-        try:
-            notify(
-                external_phone_number=contact.phone, notification_type="RIDE_SOS", title="SOS from someone who listed you as a contact",
-                message=" ".join(to_contact), channel="SMS", related_reference=str(ride.id),
-            )
-            delivery = "sent" if is_delivery_live("SMS") else "not_delivered"
-        except Exception:
-            # A failing SMS provider must never stop the admins from being alerted.
-            delivery = "failed"
-            logger.exception("Could not alert the emergency contact for ride %s", ride.id)
-        contact_result = {"name": contact.name, "phone": contact.phone, "status": delivery}
-        if delivery != "sent":
-            reason = "the SMS provider failed" if delivery == "failed" else "SMS delivery is not connected on this server"
+        contact_result = _text_emergency_contact(contact, to_contact, str(ride.id))
+        if contact_result["status"] != "sent":
+            reason = "the SMS provider failed" if contact_result["status"] == "failed" else "SMS delivery is not connected on this server"
             lines.append(f"Emergency contact {contact.name} ({contact.phone}) was NOT texted because {reason}. Please call them.")
 
     admins = list(User.objects.filter(admin_profile__isnull=False))
     for admin in admins:
         notify(recipient=admin, notification_type="RIDE_SOS", title="SOS on an OaziGo ride", message=" ".join(lines), related_reference=str(ride.id))
     return len(admins), contact_result
+
+
+def _text_emergency_contact(contact, parts: list, reference: str) -> dict:
+    """Texts the person a user listed for emergencies. Returns {name, phone, status}: "sent" only when a real SMS
+    provider carried it, "not_delivered" when the sandbox stand-in only recorded it, "failed" when the provider
+    raised. A failing provider must never stop the admins from being alerted, so this never raises."""
+    from notifications.services import notify, is_delivery_live
+
+    delivery = "not_delivered"
+    try:
+        notify(
+            external_phone_number=contact.phone, notification_type="RIDE_SOS", title="SOS from someone who listed you as a contact",
+            message=" ".join(parts), channel="SMS", related_reference=reference,
+        )
+        delivery = "sent" if is_delivery_live("SMS") else "not_delivered"
+    except Exception:
+        delivery = "failed"
+        logger.exception("Could not alert the emergency contact for %s", reference)
+    return {"name": contact.name, "phone": contact.phone, "status": delivery}
+
+
+class NotADriverError(Exception):
+    pass
+
+
+def raise_driver_sos(*, user, latitude=None, longitude=None, note=""):
+    """A driver asks for help. On an accepted or running trip it is raised on that ride (admins get the rider,
+    route and vehicle); otherwise it is a standalone alert (DriverSos) with the driver's own details and position.
+    Returns {"ride_id": str | None, "sos_id": int | None, "admins_alerted": int, "emergency_contact": dict | None}.
+    Pressing again within a minute alerts nobody twice."""
+    from datetime import timedelta
+    from django.utils import timezone
+    from identity.models import User
+    from notifications.services import notify
+    from .models import DriverSos, RideBooking, RideStatus
+
+    profile = getattr(user, "driver_profile", None)
+    if profile is None:
+        raise NotADriverError("Only registered drivers can use the driver SOS.")
+
+    ride = RideBooking.objects.filter(driver=user, status__in=[RideStatus.ACCEPTED, RideStatus.IN_PROGRESS]).order_by("-requested_at").first()
+    if ride is not None:
+        alerted, contact = raise_sos(ride=ride, user=user, latitude=latitude, longitude=longitude, note=note)
+        return {"ride_id": str(ride.id), "sos_id": None, "admins_alerted": alerted, "emergency_contact": contact}
+
+    now = timezone.now()
+    open_alert = DriverSos.objects.filter(driver=user, resolved_at__isnull=True).first()
+    if open_alert is not None and now - open_alert.raised_at < timedelta(seconds=SOS_REPEAT_SECONDS):
+        return {"ride_id": None, "sos_id": open_alert.id, "admins_alerted": 0, "emergency_contact": None}
+    if open_alert is None:
+        open_alert = DriverSos(driver=user)
+    open_alert.latitude, open_alert.longitude, open_alert.note, open_alert.raised_at = latitude, longitude, note, now
+    open_alert.save()
+
+    name = user.full_name or user.username
+    lines = [f"Driver {name} ({user.phone}) raised an SOS while not on a trip."]
+    plates = [f"{v.make} {v.model} ({v.plate_number})" for v in profile.vehicles.all()]
+    if plates:
+        lines.append(f"Vehicle: {', '.join(plates)}.")
+    lines.append("Online and visible to riders." if profile.is_online else "Currently offline.")
+    if latitude is not None and longitude is not None:
+        lines.append(f"Location: https://www.google.com/maps?q={latitude},{longitude}")
+    elif profile.last_latitude is not None and profile.last_longitude is not None:
+        lines.append(f"Last known location: https://www.google.com/maps?q={profile.last_latitude},{profile.last_longitude}")
+    if note:
+        lines.append(f"Note: {note}")
+
+    contact_result = None
+    contact = getattr(user, "ride_emergency_contact", None)
+    if contact is not None:
+        to_contact = [f"{name} pressed SOS in the OaziGo driver app."]
+        if plates:
+            to_contact.append(f"Vehicle: {', '.join(plates)}.")
+        if latitude is not None and longitude is not None:
+            to_contact.append(f"Location: https://www.google.com/maps?q={latitude},{longitude}")
+        if note:
+            to_contact.append(f"Note: {note}")
+        to_contact.append(f"Try calling them on {user.phone}, or contact local emergency services.")
+        contact_result = _text_emergency_contact(contact, to_contact, f"driver-sos-{open_alert.id}")
+        if contact_result["status"] != "sent":
+            reason = "the SMS provider failed" if contact_result["status"] == "failed" else "SMS delivery is not connected on this server"
+            lines.append(f"Emergency contact {contact.name} ({contact.phone}) was NOT texted because {reason}. Please call them.")
+
+    admins = list(User.objects.filter(admin_profile__isnull=False))
+    for admin in admins:
+        notify(recipient=admin, notification_type="RIDE_SOS", title="SOS from an OaziGo driver", message=" ".join(lines), related_reference=f"driver-sos-{open_alert.id}")
+    return {"ride_id": None, "sos_id": open_alert.id, "admins_alerted": len(admins), "emergency_contact": contact_result}
 
 
 def expire_stale_rides(*, max_age_hours: int = STALE_RIDE_HOURS, now=None) -> list:

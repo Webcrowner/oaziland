@@ -23,3 +23,5 @@ geoip2fast==1.2.2
 pywebpush==2.5.0
 aiohttp==3.14.5
 sentry-sdk==2.75.0
+# A bundled ffmpeg binary: burns the Oaziland watermark into downloaded videos (social/video_download.py).
+imageio-ffmpeg==0.8.2

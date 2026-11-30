@@ -276,6 +276,22 @@ def test_the_storefront_shows_the_profile_and_followers_hear_about_new_listings(
 
 
 @pytest.mark.django_db
+def test_the_public_index_links_a_sellers_shop_and_company_without_exposing_their_phone(seller, goods):
+    from careers.models import EmployerProfile
+    index = APIClient().get(f"/api/users/{seller.id}/index/")
+    assert index.status_code == 200
+    assert "phone" not in index.data  # the page never showed it; contact goes through chat
+    assert index.data["marketplace_shop"]["listing_count"] == 1 and index.data["company"] is None
+    assert "seller" in index.data["roles"] and "employer" not in index.data["roles"]
+
+    EmployerProfile.objects.create(user=seller, name="Kamga Group")
+    after = APIClient().get(f"/api/users/{seller.id}/index/").data
+    company = after["company"]
+    assert company["name"] == "Kamga Group" and company["open_jobs"] == 0
+    assert {"seller", "employer"} <= set(after["roles"]) and "user" not in after["roles"]
+
+
+@pytest.mark.django_db
 def test_vacation_mode_hides_the_shop_and_pauses_buying_until_it_ends(seller, buyer, goods):
     s, b = _auth_client(seller), _auth_client(buyer)
     s.put("/api/marketplace-shop/me/", {"on_vacation": True, "vacation_message": "Back soon"}, format="json")

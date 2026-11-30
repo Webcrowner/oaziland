@@ -1,10 +1,14 @@
 "use client";
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
+import { getMyProfile, type UserProfile } from "@/lib/api";
+import { ROLE_DASHBOARDS, heldRoles } from "@/lib/roles";
 import SidebarFrame from "@/components/SidebarFrame";
+import { MARKETPLACE_NAV_ITEMS } from "@/components/marketplaceNav";
 import NavIconImage, { NAV_ICON_BY_HREF, NavUserIcon } from "@/components/navIcons";
 import {
+  IconDashboard,
   IconUser,
   IconLock,
   IconShieldCheck,
@@ -20,14 +24,11 @@ import {
   IconSparkles,
   IconGraduationCap,
   IconBriefcase,
-  IconShoppingBag,
 } from "@/components/Icons";
 
 interface AccountNavItem {
   href: string;
   label: string;
-  /** Items that are translated pick their label from the matching namespace instead of `label`. */
-  labelKey?: "cart" | "shop";
   icon: React.ComponentType<{ size?: number; className?: string }>;
   badge?: number;
 }
@@ -39,53 +40,47 @@ interface AccountNavGroup {
 
 const ACCOUNT_NAV_GROUPS: AccountNavGroup[] = [
   {
-    title: "My Profile",
+    title: "myProfile",
     items: [
-      { href: "/account", label: "Profile & Settings", icon: IconUser },
-      { href: "/security", label: "Password & Security", icon: IconLock },
-      { href: "/kyc", label: "KYC Verification", icon: IconShieldCheck },
-      { href: "/verification", label: "Business Verification", icon: IconShieldCheck },
-      { href: "/privacy-settings", label: "Privacy", icon: IconEyeOff },
+      { href: "/account", label: "profileSettings", icon: IconUser },
+      { href: "/security", label: "passwordSecurity", icon: IconLock },
+      { href: "/kyc", label: "kycVerification", icon: IconShieldCheck },
+      { href: "/verification", label: "businessVerification", icon: IconShieldCheck },
+      { href: "/privacy-settings", label: "privacy", icon: IconEyeOff },
     ],
   },
   {
-    title: "Activity",
+    title: "activity",
     items: [
-      { href: "/bookings", label: "Bookings & Escrow", icon: IconFileText },
-      { href: "/my-learning", label: "My Learning", icon: IconGraduationCap },
-      { href: "/careers", label: "Careers & My Jobs", icon: IconBriefcase },
-      { href: "/wallet", label: "Wallet & Transactions", icon: IconCreditCard },
-      { href: "/ratings", label: "Ratings & Reviews", icon: IconStar },
-      { href: "/marketplace/my-listings", label: "My Marketplace Listings", icon: IconFileText },
-      { href: "/marketplace/orders", label: "Marketplace Orders", icon: IconCreditCard },
-      { href: "/marketplace/cart", label: "My Cart", labelKey: "cart", icon: IconShoppingBag },
-      { href: "/marketplace/shop-settings", label: "My Shop", labelKey: "shop", icon: IconShoppingBag },
-      { href: "/marketplace/dashboard", label: "Seller Dashboard", icon: IconSparkles },
-      { href: "/marketplace/offers", label: "Marketplace Offers", icon: IconFileText },
-      { href: "/hostel-rooms", label: "Hostel Rooms", icon: IconFileText },
-      { href: "/agent-profile", label: "Agent Profile & Video", icon: IconUser },
-      { href: "/staff-access", label: "Staff & Team Access", icon: IconLock },
+      { href: "/bookings", label: "bookingsEscrow", icon: IconFileText },
+      { href: "/my-learning", label: "myLearning", icon: IconGraduationCap },
+      { href: "/careers", label: "careers", icon: IconBriefcase },
+      { href: "/wallet", label: "walletTransactions", icon: IconCreditCard },
+      { href: "/ratings", label: "ratingsReviews", icon: IconStar },
+      { href: "/hostel-rooms", label: "hostelRooms", icon: IconFileText },
+      { href: "/agent-profile", label: "agentProfile", icon: IconUser },
+      { href: "/staff-access", label: "staffAccess", icon: IconLock },
     ],
   },
   {
-    title: "Discovery",
+    title: "discovery",
     items: [
-      { href: "/favorites", label: "Favorites", icon: IconHeart },
-      { href: "/saved-searches", label: "Saved Searches", icon: IconSearch },
+      { href: "/favorites", label: "favorites", icon: IconHeart },
+      { href: "/saved-searches", label: "savedSearches", icon: IconSearch },
     ],
   },
   {
-    title: "Inbox",
+    title: "inbox",
     items: [
-      { href: "/messages", label: "Messages", icon: IconMessageCircle },
-      { href: "/notifications", label: "Notifications", icon: IconBell },
+      { href: "/messages", label: "messages", icon: IconMessageCircle },
+      { href: "/notifications", label: "notifications", icon: IconBell },
     ],
   },
   {
-    title: "Growth",
+    title: "growth",
     items: [
-      { href: "/referrals", label: "Referrals", icon: IconGift },
-      { href: "/premium", label: "Premium", icon: IconSparkles },
+      { href: "/referrals", label: "referrals", icon: IconGift },
+      { href: "/premium", label: "premium", icon: IconSparkles },
     ],
   },
 ];
@@ -102,9 +97,46 @@ interface AccountSidebarLayoutProps {
  * island only reachable from the /account hub's link grid.
  */
 export default function AccountSidebarLayout({ activeHref, children }: AccountSidebarLayoutProps) {
-  const tCart = useTranslations("MarketplaceCart");
-  const tShop = useTranslations("ShopSettings");
-  const translatedLabels = { cart: tCart("sidebarLabel"), shop: tShop("sidebarLabel") };
+  const tNav = useTranslations("DashboardNav");
+  const tHeader = useTranslations("Header");
+  const t = useTranslations("AccountNav");
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem("access_token");
+    if (!token) return;
+    let stale = false;
+    getMyProfile(token)
+      .then((p) => { if (!stale) setProfile(p); })
+      .catch(() => {});
+    return () => { stale = true; };
+  }, []);
+
+  // Marketplace pages use this sidebar, so it carries a way back to every role dashboard the user holds.
+  const held = heldRoles(profile);
+  const dashboardsGroup: AccountNavGroup = {
+    title: "myDashboards",
+    items: ROLE_DASHBOARDS.filter((r) => held.includes(r.role)).map((r) => ({
+      href: r.href,
+      label: r.labelKey,
+      icon: IconDashboard,
+    })),
+  };
+  const marketplaceGroup: AccountNavGroup = {
+    title: "marketplace",
+    items: MARKETPLACE_NAV_ITEMS.map((item) => ({ href: item.href, label: item.label, icon: item.icon })),
+  };
+  // The Marketplace section sits right after "Activity", matching the role sidebars.
+  const activityIndex = ACCOUNT_NAV_GROUPS.findIndex((g) => g.title === "activity");
+  const groups = [
+    ...(profile ? [dashboardsGroup] : []),
+    ...ACCOUNT_NAV_GROUPS.slice(0, activityIndex + 1),
+    marketplaceGroup,
+    ...ACCOUNT_NAV_GROUPS.slice(activityIndex + 1),
+  ];
+  // Marketplace entries share the role sidebars' translations, dashboard names the header's; the rest are account-specific.
+  const tr = (group: AccountNavGroup, key: string) =>
+    group === marketplaceGroup ? tNav(key) : group === dashboardsGroup && key !== "myDashboards" ? tHeader(key) : t(key);
   const sidebar = (
     <div className="flex flex-col gap-4">
             <div className="p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-900/90 border border-slate-800/80 text-white relative overflow-hidden">
@@ -113,18 +145,18 @@ export default function AccountSidebarLayout({ activeHref, children }: AccountSi
                   <NavUserIcon size={40} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-black tracking-tight text-white truncate">My Account</p>
-                  <p className="text-xs text-slate-400 truncate mt-0.5">Profile &amp; Personal Space</p>
+                  <p className="text-sm font-black tracking-tight                   text-white truncate">{t("accountTitle")}</p>
+                                    <p className="text-xs text-slate-400 truncate mt-0.5">{t("accountSubtitle")}</p>
                 </div>
               </div>
             </div>
 
             <nav className="flex flex-col gap-4">
-              {ACCOUNT_NAV_GROUPS.map((group) => (
+              {groups.map((group) => (
                 <div key={group.title} className="space-y-1">
                   <div className="px-3 py-1">
                     <span className="text-xs font-extrabold uppercase tracking-widest text-slate-500">
-                      {group.title}
+                      {tr(group, group.title)}
                     </span>
                   </div>
                   <div className="space-y-1">
@@ -154,7 +186,7 @@ export default function AccountSidebarLayout({ activeHref, children }: AccountSi
                           >
                             {iconSrc ? <NavIconImage src={iconSrc} size={32} /> : <Icon size={32} />}
                           </div>
-                          <span className="flex-1 truncate tracking-tight">{item.labelKey ? translatedLabels[item.labelKey] : item.label}</span>
+                          <span className="flex-1 truncate tracking-tight">{tr(group, item.label)}</span>
                         </Link>
                       );
                     })}

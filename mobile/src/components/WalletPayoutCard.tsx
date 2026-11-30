@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import PhoneInput from "./PhoneInput";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
@@ -130,7 +131,7 @@ export default function WalletPayoutCard({ title }: { title?: string }) {
             ))}
           </View>
           <TextInput style={styles.input} placeholder={t("wallet.amountPlaceholder", { max: balance.toLocaleString(locale) })} value={amount} onChangeText={setAmount} keyboardType="numeric" />
-          <TextInput style={styles.input} placeholder={t("wallet.phonePlaceholder")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+          <PhoneInput style={styles.input} accessibilityLabel={t("wallet.phonePlaceholder")} value={phone} onChangeText={setPhone} />
           <TouchableOpacity onPress={() => setAmount(String(balance))}><Text style={styles.link}>{t("wallet.withdrawAll", { amount: balance.toLocaleString(locale) })}</Text></TouchableOpacity>
           {message && <Text style={[styles.message, message.ok ? styles.messageOk : styles.messageErr]}>{message.text}</Text>}
           <TouchableOpacity style={[styles.submit, busy && styles.disabled]} onPress={submit} disabled={busy}>

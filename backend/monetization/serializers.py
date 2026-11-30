@@ -157,8 +157,11 @@ class BoostPriceQuoteSerializer(serializers.Serializer):
 
 
 class PurchaseCampaignBoostSerializer(serializers.Serializer):
-    # Marketplace TOP boosts are bought from the listing itself (marketplace/boosts.py), which also ranks the listing.
-    placement = serializers.ChoiceField(choices=[c for c in AdPlacement.choices if c[0] != AdPlacement.MARKETPLACE_TOP])
+    # Marketplace TOP and featured-job boosts are bought from the listing / job itself (marketplace/boosts.py,
+    # careers/boosts.py), which also rank it.
+    placement = serializers.ChoiceField(
+        choices=[c for c in AdPlacement.choices if c[0] not in (AdPlacement.MARKETPLACE_TOP, AdPlacement.JOB_FEATURED)]
+    )
     duration_unit = serializers.ChoiceField(choices=BoostDurationUnit.choices)
     duration_quantity = serializers.IntegerField(min_value=1)
     phone_number = serializers.CharField(max_length=50)

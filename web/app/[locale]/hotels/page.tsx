@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
+import AgentLandlordField from "@/components/AgentLandlordField";
 import { searchHotels, createHotel, addHotelPhoto, listQuarters, type Hotel, type Quarter, type MediaUploadResult } from "@/lib/api";
 import QuarterOptions from "@/components/QuarterOptions";
 import MissingAreaRequest from "@/components/MissingAreaRequest";
@@ -15,6 +16,8 @@ import DirectChatButton from "@/components/DirectChatButton";
 import { MomoBadges } from "@/components/PaymentIcons";
 import { Link } from "@/i18n/navigation";
 import InterestCaptureModal from "@/components/InterestCaptureModal";
+import RoomTypeDraftsFields, { newRoomTypeDraft, roomTypeDraftsPayload, type RoomTypeDraft } from "@/components/RoomTypeDraftsFields";
+import PostedNotice from "@/components/PostedNotice";
 import {
   IconHotel,
   IconMapPin,
@@ -27,7 +30,6 @@ import {
   IconCheckCircle,
 } from "@/components/Icons";
 
-const ROOM_CATEGORIES = ["STANDARD", "DELUXE", "SUITE", "EXECUTIVE", "FAMILY", "ACCESSIBLE"] as const;
 
 // Curated Cameroon hotel showcases when database has no live listings yet
 const SHOWCASE_HOTELS = [
@@ -81,17 +83,16 @@ export default function HotelsPage() {
   const [quarterId, setQuarterId] = useState("");
   const [starRating, setStarRating] = useState("");
   const [hotelName, setHotelName] = useState("");
-  const [roomCategory, setRoomCategory] = useState<string>("STANDARD");
-  const [roomCapacity, setRoomCapacity] = useState("2");
-  const [roomRate, setRoomRate] = useState("");
-  const [roomName, setRoomName] = useState("");
-  const [roomCount, setRoomCount] = useState("1");
+  const [landlord, setLandlord] = useState("");
+  const [roomDrafts, setRoomDrafts] = useState<RoomTypeDraft[]>([newRoomTypeDraft()]);
+  const [posted, setPosted] = useState(false);
   const [gpsCoords, setGpsCoords] = useState<{ latitude: number | null; longitude: number | null }>({
     latitude: null,
     longitude: null,
   });
   const [media, setMedia] = useState<MediaUploadResult[]>([]);
   const [submitStatus, setSubmitStatus] = useState<"idle" | "submitting" | "error">("idle");
+  const [submitError, setSubmitError] = useState("");
 
   const [interestItem, setInterestItem] = useState<string | null>(null);
 
@@ -146,15 +147,17 @@ export default function HotelsPage() {
       return;
     }
     setSubmitStatus("submitting");
+    setSubmitError("");
     try {
       const hotel = await createHotel(
         {
           quarter: quarterId,
           name: hotelName.trim() || undefined,
+          landlord: landlord.trim() || undefined,
           star_rating: starRating ? Number(starRating) : undefined,
           latitude: gpsCoords.latitude ?? undefined,
           longitude: gpsCoords.longitude ?? undefined,
-          room_types: [{ name: roomName.trim() || undefined, category: roomCategory, capacity: Number(roomCapacity), base_rate_xaf: roomRate, room_count: Number(roomCount) }],
+          room_types: roomTypeDraftsPayload(roomDrafts),
         },
         token
       );
@@ -162,12 +165,14 @@ export default function HotelsPage() {
       setShowForm(false);
       setStarRating("");
       setHotelName("");
-      setRoomRate("");
-      setRoomName("");
-      setRoomCount("1");
+      setLandlord("");
+      setRoomDrafts([newRoomTypeDraft()]);
       setMedia([]);
+      setPosted(true);
       load();
-    } catch {
+    } catch (err) {
+      // The server explains what to fix (e.g. a bad price); a raw JSON dump is not useful to show.
+      setSubmitError(err instanceof Error && !err.message.startsWith("{") ? err.message : "");
       setSubmitStatus("error");
       return;
     }
@@ -181,7 +186,7 @@ export default function HotelsPage() {
         subtitle={t("subtitle")}
         action={
           <Button
-            onClick={() => setShowForm(!showForm)}
+            onClick={() => { setShowForm(!showForm); setPosted(false); }}
             className="flex items-center gap-1.5 shadow-md shadow-amber-500/20"
           >
             <span>{showForm ? t("cancel") : `+ ${t("listYourHotel")}`}</span>
@@ -292,6 +297,17 @@ export default function HotelsPage() {
         </div>
       </div>
 
+      {posted && !showForm && (
+        <PostedNotice
+          title={t("postedTitle")}
+          body={t("postedBody")}
+          ctaLabel={t("postedCta")}
+          href="/hotel-dashboard"
+          onDismiss={() => setPosted(false)}
+          dismissLabel={t("dismiss")}
+        />
+      )}
+
       {/* ================= ELEVATED LISTING CREATION FORM ================= */}
       {showForm && (
         <div className="border border-slate-200/80 rounded-2xl p-6 sm:p-8 bg-white mb-10 shadow-xl shadow-slate-200/50 animate-rise-in">
@@ -308,6 +324,7 @@ export default function HotelsPage() {
           </div>
 
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <AgentLandlordField id="hotel-landlord" value={landlord} onChange={setLandlord} />
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
                 Neighborhood / Quarter <span className="text-red-500">*</span>
@@ -356,86 +373,12 @@ export default function HotelsPage() {
 
             <div className="md:col-span-2 pt-2 border-t border-slate-100">
               <h4 className="text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">
-                {t("firstRoomTypeLabel")}
+                {t("roomTypesTitle")}
               </h4>
-              <p className="text-xs text-slate-500 mb-3">Every hotel needs at least one bookable room rate.</p>
+              <p className="text-xs text-slate-500">{t("roomTypesHint")}</p>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Room Category
-              </label>
-              <select
-                value={roomCategory}
-                onChange={(e) => setRoomCategory(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              >
-                {ROOM_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Guest Capacity
-              </label>
-              <input
-                type="number"
-                min={1}
-                placeholder={t("capacityPlaceholder")}
-                value={roomCapacity}
-                onChange={(e) => setRoomCapacity(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label htmlFor="new-hotel-room-name" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                {t("roomNameLabel")}
-              </label>
-              <input
-                id="new-hotel-room-name"
-                maxLength={120}
-                placeholder={t("roomNamePlaceholder")}
-                value={roomName}
-                onChange={(e) => setRoomName(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="new-hotel-room-count" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                {t("roomCountLabel")} <span className="text-red-500">*</span>
-              </label>
-              <input
-                id="new-hotel-room-count"
-                required
-                type="number"
-                min={1}
-                max={500}
-                value={roomCount}
-                onChange={(e) => setRoomCount(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-              <p className="mt-1 text-[11px] text-slate-500">{t("roomCountHint")}</p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Nightly Rate in XAF <span className="text-red-500">*</span>
-              </label>
-              <input
-                required
-                type="number"
-                placeholder={t("ratePerNightPlaceholder")}
-                value={roomRate}
-                onChange={(e) => setRoomRate(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-            </div>
+            <RoomTypeDraftsFields className="md:col-span-2" idPrefix="new-hotel-room" showCategory drafts={roomDrafts} onChange={setRoomDrafts} />
 
             <div className="md:col-span-2">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
@@ -455,7 +398,7 @@ export default function HotelsPage() {
             </div>
 
             {submitStatus === "error" && (
-              <p className="text-red-600 text-xs md:col-span-2 font-medium">{t("submitFailed")}</p>
+              <p className="text-red-600 text-xs md:col-span-2 font-medium">{submitError || t("submitFailed")}</p>
             )}
 
             <div className="md:col-span-2 p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/60 text-xs text-amber-900 leading-relaxed">

@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { getMyEmergencyContactState, saveMyEmergencyContact, deleteMyEmergencyContact, type EmergencyContact } from "@/lib/api";
@@ -78,7 +79,7 @@ export default function EmergencyContactCard() {
       {editing ? (
         <form onSubmit={save} className="mt-4 flex flex-col gap-2">
           <input required value={name} onChange={(e) => setName(e.target.value)} placeholder={t("namePlaceholder")} aria-label={t("namePlaceholder")} maxLength={200} className={inputCls} />
-          <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("phonePlaceholder")} aria-label={t("phonePlaceholder")} maxLength={20} className={inputCls} />
+          <PhoneInput required value={phone} onChange={setPhone} aria-label={t("phonePlaceholder")} className={inputCls} />
           {error && <p className="rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{error}</p>}
           <div className="flex items-center gap-2">
             <button type="submit" disabled={busy} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-amber-300 hover:bg-slate-800 transition-colors disabled:opacity-50 cursor-pointer">{t("save")}</button>

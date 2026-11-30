@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useState, useEffect, useCallback } from "react";
 import { rechargeWallet, getMyGifts, convertGiftsToWalletBalance, type GiftItem } from "@/lib/api";
 import { MomoBadges } from "@/components/PaymentIcons";
@@ -76,7 +77,7 @@ export default function RechargeAndGiftsCard({ onWalletChanged }: { onWalletChan
         </div>
         <form onSubmit={handleRecharge} className="flex flex-col gap-3">
           <input type="number" min={100} placeholder="Amount (XAF)" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} />
-          <input type="tel" placeholder="+237 6XXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} />
+          <PhoneInput aria-label="Mobile Money number" value={phone} onChange={setPhone} className={inputClass} />
           <div className="flex flex-wrap gap-2">
             {[5000, 10000, 25000, 50000].map((preset) => (
               <button

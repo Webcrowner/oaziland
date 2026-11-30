@@ -2,10 +2,11 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { listMyGuestHouses, setGuestHouseName, type GuestHouse } from "@/lib/api";
+import { listMyGuestHouses, removeGuestHouseAgent, setGuestHouseName, type GuestHouse } from "@/lib/api";
 import HotelRoomTypesEditor from "@/components/HotelRoomTypesEditor";
 import StaysPanel from "@/components/StaysPanel";
 import ChannelCalendarsPanel from "@/components/ChannelCalendarsPanel";
+import ListingStateControl from "@/components/ListingStateControl";
 
 const field = "rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-amber-400 focus:outline-none";
 
@@ -59,7 +60,24 @@ export default function GuestHouseRoomsManager({ userId }: { userId: string }) {
     }
   }
 
+  async function removeAgent() {
+    const token = localStorage.getItem("access_token");
+    if (!token || !selected) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      replace(await removeGuestHouseAgent(selected.id, token));
+      setMessage(t("agentRemoved"));
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : t("failed"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (!selected) return null;
+
+  const isOwner = selected.my_access !== "agent";
 
   return (
     <section className="mt-6 space-y-4" aria-labelledby="guest-house-rooms-heading">
@@ -87,11 +105,35 @@ export default function GuestHouseRoomsManager({ userId }: { userId: string }) {
           {message && <span role="status" className="text-xs font-semibold text-emerald-700">{message}</span>}
         </form>
       </div>
+      {selected.verified === false && (
+        <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+          {t("awaitingReview")}
+        </p>
+      )}
+      {selected.my_access === "agent" && (
+        <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+          {t("listedForOwner", { owner: selected.owner_name || "" })}
+        </p>
+      )}
+      {selected.my_access === "owner" && selected.listed_by && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+          <span>{t("managedByAgent", { agent: selected.listed_by_name || "" })}</span>
+          <button type="button" onClick={removeAgent} disabled={saving} className="rounded-lg border border-rose-200 px-3 py-1.5 font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+            {t("removeAgent")}
+          </button>
+        </div>
+      )}
+      {isOwner && (
+        <ListingStateControl endpoint="guest-houses" placeId={selected.id} state={selected.listing_state} onChange={(listing_state) => replace({ ...selected, listing_state })} />
+      )}
       <HotelRoomTypesEditor key={selected.id} hotel={selected} onChange={replace} endpoint="guest-houses" />
-      <ChannelCalendarsPanel key={`cal-${selected.id}`} guestHouseId={selected.id} />
-      <Link href={`/guest-houses/${selected.id}`} className="inline-flex text-xs font-bold text-amber-700 hover:text-amber-800">
-        {t("viewGuestPage")} →
-      </Link>
+      {isOwner && <ChannelCalendarsPanel key={`cal-${selected.id}`} guestHouseId={selected.id} />}
+      {/* The public page only exists once Oaziland has approved the guest house. */}
+      {selected.verified !== false && (
+        <Link href={`/guest-houses/${selected.id}`} className="inline-flex text-xs font-bold text-amber-700 hover:text-amber-800">
+          {t("viewGuestPage")} →
+        </Link>
+      )}
     </section>
   );
 }

@@ -97,7 +97,7 @@ export default function LandlordPortfolioPage() {
       activeHref="/landlord-portfolio"
       title={t("title")}
       subtitle={t("subtitle")}
-      badge="Property Owner"
+      badge={t("badge")}
       action={
         <div className="flex items-center gap-2">
           {userId && (
@@ -106,7 +106,7 @@ export default function LandlordPortfolioPage() {
                 href={`/user/${userId}`}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-colors shadow-2xs"
               >
-                <span>Public Index</span>
+                <span>{t("publicIndex")}</span>
                 <IconArrowUpRight size={14} />
               </Link>
               <button
@@ -182,8 +182,8 @@ export default function LandlordPortfolioPage() {
 
         {/* Real Mobile Money Payout & Withdrawal Module */}
         <WalletPayoutCard
-          title="Rental Earnings & Mobile Money Payouts"
-          subtitle="Instant cash-out of cleared tenant escrow releases to your MTN MoMo or Orange Money."
+          title={t("earningsTitle")}
+          subtitle={t("earningsSubtitle")}
         />
       </div>
 
@@ -192,8 +192,8 @@ export default function LandlordPortfolioPage() {
           isOpen={showShareModal}
           onClose={() => setShowShareModal(false)}
           url={shareUrl}
-          title="My Property Portfolio"
-          subtitle="Share your verified properties, apartments, and listings with clients and seekers."
+          title={t("shareTitle")}
+          subtitle={t("shareSubtitle")}
         />
       )}
     </DashboardLayout>

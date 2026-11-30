@@ -4,7 +4,7 @@ from typing import Optional
 from .models import (
     WarehouseListing, StoreListing, BusinessListing, CarListing, GoodsListing, VehicleSpec, MarketplaceMedia, RideBooking, RideMessage, ListingCondition,
     RideCategory, TransportType, Vehicle, DriverProfile, AvailabilityStatus, MarketplaceOrder, RideEmergencyContact, LuggageSize, CarBlockedPeriod, MarketplaceOffer,
-    RideCancelReason, RideReleaseReason, RideIssueReport, RideIssueCategory, RideIssueStatus, RideStatus,
+    RideCancelReason, RideReleaseReason, RideIssueReport, RideIssueCategory, RideIssueStatus, RideStatus, DriverSos,
 )
 
 MAX_LUGGAGE_PHOTOS = 3
@@ -580,6 +580,50 @@ class AdminSosRideSerializer(serializers.ModelSerializer):
 
     def get_driver(self, ride) -> Optional[dict]:
         return _person(ride.driver)
+
+
+class AdminDriverSosSerializer(serializers.ModelSerializer):
+    """A driver's SOS raised outside a trip: who, their vehicles and online state, where, and who to call."""
+    driver = serializers.SerializerMethodField()
+    driver_contact = serializers.SerializerMethodField()
+    vehicles = serializers.SerializerMethodField()
+    is_online = serializers.SerializerMethodField()
+    last_latitude = serializers.SerializerMethodField()
+    last_longitude = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DriverSos
+        fields = [
+            "id", "driver", "driver_contact", "vehicles", "is_online", "last_latitude", "last_longitude",
+            "latitude", "longitude", "note", "raised_at", "resolved_at",
+        ]
+        read_only_fields = fields
+
+    def get_driver(self, alert) -> Optional[dict]:
+        return _person(alert.driver)
+
+    def get_driver_contact(self, alert) -> Optional[dict]:
+        contact = getattr(alert.driver, "ride_emergency_contact", None)
+        return {"name": contact.name, "phone": contact.phone} if contact else None
+
+    def _profile(self, alert):
+        return getattr(alert.driver, "driver_profile", None)
+
+    def get_vehicles(self, alert) -> list:
+        profile = self._profile(alert)
+        return [{"make": v.make, "model": v.model, "plate_number": v.plate_number} for v in profile.vehicles.all()] if profile else []
+
+    def get_is_online(self, alert) -> bool:
+        profile = self._profile(alert)
+        return bool(profile and profile.is_online)
+
+    def get_last_latitude(self, alert) -> Optional[str]:
+        profile = self._profile(alert)
+        return str(profile.last_latitude) if profile and profile.last_latitude is not None else None
+
+    def get_last_longitude(self, alert) -> Optional[str]:
+        profile = self._profile(alert)
+        return str(profile.last_longitude) if profile and profile.last_longitude is not None else None
 
 
 class EmergencyContactStatusSerializer(EmergencyContactSerializer):

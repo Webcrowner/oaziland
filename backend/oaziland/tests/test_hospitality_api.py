@@ -91,7 +91,7 @@ def test_venue_search_is_public(quarter):
 def test_student_hostel_search_is_public(quarter):
     owner_user = User.objects.create(username="api_hostel_owner", phone="+237699555006")
     owner = OwnerProfile.objects.create(account_user=owner_user, owner_type=OwnerType.LANDLORD)
-    hostel = StudentHostel.objects.create(owner=owner_user, owner_profile=owner, quarter=quarter, type="HOUSE", property_type=HostelPropertyType.BLOCK)
+    hostel = StudentHostel.objects.create(owner=owner_user, owner_profile=owner, quarter=quarter, type="HOUSE", property_type=HostelPropertyType.BLOCK, verified=True)
     HostelUnit.objects.create(building=hostel.building_ptr, room_code="API-101", unit_type=HostelUnitType.SHARED_ROOM, occupancy_model=OccupancyModel.PER_BED, bed_capacity=2)
 
     client = APIClient()
@@ -115,7 +115,7 @@ def test_my_room_allocations_scoped_to_authenticated_student():
 @pytest.mark.django_db
 def test_guest_house_search_is_public(quarter):
     owner = User.objects.create(username="api_gh_owner", phone="+237699555009")
-    GuestHouseLodge.objects.create(owner=owner, quarter=quarter, type="HOUSE", is_coastal_leisure=True)
+    GuestHouseLodge.objects.create(owner=owner, quarter=quarter, type="HOUSE", is_coastal_leisure=True, verified=True)
 
     client = APIClient()
     response = client.get("/api/guest-houses/")
@@ -129,7 +129,7 @@ def test_guest_houses_book_through_the_existing_generic_bookings_endpoint(quarte
     """Confirms guest houses deliberately did NOT get their own booking
     endpoint — they use the same /api/bookings/ as everything else."""
     owner = User.objects.create(username="api_gh_owner_2", phone="+237699555010")
-    guest_house = GuestHouseLodge.objects.create(owner=owner, quarter=quarter, type="HOUSE")
+    guest_house = GuestHouseLodge.objects.create(owner=owner, quarter=quarter, type="HOUSE", verified=True)
     guest = User.objects.create(username="api_gh_guest", phone="+237699555011")
 
     client = _auth_client(guest)

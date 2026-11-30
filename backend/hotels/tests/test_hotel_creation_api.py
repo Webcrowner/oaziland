@@ -82,6 +82,48 @@ def test_an_unverified_hotel_is_hidden_from_public_browsing_but_visible_to_its_o
 
 
 @pytest.mark.django_db
+def test_a_bad_room_type_rejects_the_whole_hotel_and_leaves_nothing_behind(quarter):
+    client = _auth_client(User.objects.create(username="hotel_bad_rt_owner", phone="+237699666610"))
+    bad_rates = ["abc", "-5", "0", "1500.5"]
+
+    for rate in bad_rates:
+        response = client.post("/api/hotels/", {"quarter": str(quarter.id), "room_types": [
+            {"name": "Fine", "category": "STANDARD", "capacity": 2, "base_rate_xaf": "30000", "room_count": 2},
+            {"name": "Broken", "category": "SUITE", "capacity": 2, "base_rate_xaf": rate},
+        ]}, format="json")
+        assert response.status_code == 400, rate
+        assert response.data["detail"]
+    zero_capacity = client.post("/api/hotels/", {"quarter": str(quarter.id), "room_types": [
+        {"name": "Broken", "category": "SUITE", "capacity": 0, "base_rate_xaf": "30000"}]}, format="json")
+    too_many = client.post("/api/hotels/", {"quarter": str(quarter.id), "room_types": [
+        {"name": "Broken", "category": "SUITE", "capacity": 2, "base_rate_xaf": "30000", "room_count": 100000}]}, format="json")
+    twins = client.post("/api/hotels/", {"quarter": str(quarter.id), "room_types": [
+        {"name": "Same", "category": "STANDARD", "capacity": 2, "base_rate_xaf": "30000"},
+        {"name": "same", "category": "DELUXE", "capacity": 2, "base_rate_xaf": "40000"}]}, format="json")
+
+    assert zero_capacity.status_code == too_many.status_code == twins.status_code == 400
+    assert Hotel.objects.count() == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["put", "patch", "delete"])
+def test_a_hotel_cannot_be_rewritten_or_deleted_by_plain_http(quarter, method):
+    owner = User.objects.create(username="hotel_plain_owner", phone="+237699666620")
+    stranger = User.objects.create(username="hotel_plain_stranger", phone="+237699666621")
+    created = _auth_client(owner).post("/api/hotels/", {
+        "quarter": str(quarter.id), "room_types": [{"category": "STANDARD", "capacity": 2, "base_rate_xaf": "30000"}],
+    }, format="json")
+    hotel_id = created.data["id"]
+
+    for user in (stranger, owner):
+        response = getattr(_auth_client(user), method)(f"/api/hotels/{hotel_id}/", {"verified": True, "name": "Hijacked"}, format="json")
+        assert response.status_code == 405
+
+    hotel = Hotel.objects.get(id=hotel_id)
+    assert hotel.verified is False and hotel.name != "Hijacked"
+
+
+@pytest.mark.django_db
 def test_creating_a_hotel_with_no_room_types_is_rejected(quarter):
     owner = User.objects.create(username="hotel_no_rooms_owner", phone="+237699666603")
     response = _auth_client(owner).post("/api/hotels/", {"quarter": str(quarter.id), "room_types": []}, format="json")

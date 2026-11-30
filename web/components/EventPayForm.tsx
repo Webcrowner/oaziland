@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { getEventBooking, payEventBooking } from "@/lib/api";
@@ -84,8 +85,8 @@ export default function EventPayForm({ bookingId, part, amountXaf, onPaid }: {
           <span>{t("phoneLabel")}</span>
           <MomoBadges size={15} />
         </span>
-        <input
-          required type="tel" placeholder="+237 6XXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)}
+        <PhoneInput
+          required value={phone} onChange={setPhone} aria-label="Mobile Money number"
           className="mt-1 block w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
         />
       </label>

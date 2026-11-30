@@ -12,6 +12,9 @@ import {
 import LoadErrorNotice from "@/components/ui/LoadErrorNotice";
 import CareersBoard from "@/components/CareersBoard";
 import JobPostForm from "@/components/JobPostForm";
+import JobAlertsPanel from "@/components/JobAlertsPanel";
+import CompanyProfileButton from "@/components/CompanyProfileButton";
+import { jobPostingJsonLd } from "@/lib/jobSeo";
 import { IconBriefcase, IconSearch } from "@/components/Icons";
 import type { Metadata } from "next";
 
@@ -35,10 +38,12 @@ export async function generateMetadata({
         : "Cameroon";
       const title = `${job.title} — ${company} (${place}) | Oaziland`;
       const description = job.description.replace(/\s+/g, " ").trim().slice(0, 160);
+      const images = job.cover_image_url ? [{ url: job.cover_image_url }] : job.employer_logo_url ? [{ url: job.employer_logo_url }] : [];
       return {
         title,
         description,
-        openGraph: { title, description, type: "website" },
+        openGraph: { title, description, type: "website", ...(images.length ? { images } : {}) },
+        twitter: { card: images.length ? "summary_large_image" : "summary", title, description, ...(images.length ? { images: images.map((i) => i.url) } : {}) },
       };
     }
   }
@@ -112,29 +117,24 @@ export default async function CareersPage({ searchParams }: { searchParams: Prom
           itemListElement: data.results.map((job, idx) => ({
             "@type": "ListItem",
             position: idx + 1,
-            item: {
-              "@type": "JobPosting",
-              title: job.title,
-              description: job.description,
-              datePosted: job.posted_at,
-              ...(job.closes_at ? { validThrough: job.closes_at } : {}),
-              ...(job.employment_type ? { employmentType: job.employment_type } : {}),
-              hiringOrganization: {
-                "@type": "Organization",
-                name: job.company_name?.trim() || job.posted_by_name?.trim() || "Oaziland Partner",
-              },
-              jobLocation: {
-                "@type": "Place",
-                address: {
-                  "@type": "PostalAddress",
-                  addressLocality: job.city_name || job.quarter_name || "Cameroon",
-                  addressCountry: "CM",
-                },
-              },
-            },
+            item: jobPostingJsonLd(job, `/careers?job=${job.id}`),
           })),
         }
       : null;
+  const focusedJob = search.job ? (data.results.find((j) => j.id === search.job) ?? linkedJob) : null;
+  const focusedJsonLd = focusedJob?.is_open ? { "@context": "https://schema.org", ...jobPostingJsonLd(focusedJob, `/careers?job=${focusedJob.id}`) } : null;
+  const alertFilters = {
+    q: filters.q,
+    role_category: filters.roleCategory,
+    employment_type: filters.employmentType,
+    workplace_type: filters.workplaceType,
+    quarter: filters.quarter || null,
+  };
+  const alertLabels = Object.fromEntries([
+    ...JOB_ROLE_CATEGORIES.map((r) => [`role_${r}`, t(`role_${r}`)]),
+    ...JOB_EMPLOYMENT_TYPES.map((e) => [`empType_${e}`, t(`empType_${e}`)]),
+    ...JOB_WORKPLACE_TYPES.map((w) => [`workplace_${w}`, t(`workplace_${w}`)]),
+  ]);
 
   return (
     <div className="min-h-[80vh] bg-[#f4f2ee] pb-14">
@@ -142,6 +142,12 @@ export default async function CareersPage({ searchParams }: { searchParams: Prom
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+        />
+      )}
+      {focusedJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(focusedJsonLd).replace(/</g, "\\u003c") }}
         />
       )}
       {/* Compact LinkedIn-style white command bar */}
@@ -161,7 +167,8 @@ export default async function CareersPage({ searchParams }: { searchParams: Prom
                   <p className="mt-1 text-xs text-slate-500 line-clamp-1">{t("subtitle")}</p>
                 </div>
               </div>
-              <div className="xl:hidden shrink-0">
+              <div className="xl:hidden shrink-0 flex items-center gap-2">
+                <CompanyProfileButton />
                 <JobPostForm />
               </div>
             </div>
@@ -307,6 +314,7 @@ export default async function CareersPage({ searchParams }: { searchParams: Prom
 
       {/* Main 3-column LinkedIn workspace */}
       <main className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
+        <JobAlertsPanel current={alertFilters} labels={alertLabels} />
         {loadFailed ? (
           <LoadErrorNotice message={t("loadFailed")} />
         ) : (

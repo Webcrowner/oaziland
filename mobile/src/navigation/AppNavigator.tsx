@@ -17,6 +17,11 @@ import EventsScreen from "../screens/EventsScreen";
 import VenueBookingsScreen from "../screens/VenueBookingsScreen";
 import StaysScreen from "../screens/StaysScreen";
 import GuestHousesScreen from "../screens/GuestHousesScreen";
+import ListStayScreen from "../screens/ListStayScreen";
+import PlaceRoomsScreen from "../screens/PlaceRoomsScreen";
+import ManageStayScreen from "../screens/ManageStayScreen";
+import ListHostelScreen from "../screens/ListHostelScreen";
+import HostelOwnerScreen from "../screens/HostelOwnerScreen";
 import StudentHostelsScreen from "../screens/StudentHostelsScreen";
 import WantedBoardScreen from "../screens/WantedBoardScreen";
 import FavoritesScreen from "../screens/FavoritesScreen";
@@ -27,8 +32,11 @@ import MessagesScreen from "../screens/MessagesScreen";
 import ConversationScreen from "../screens/ConversationScreen";
 import FeedScreen from "../screens/FeedScreen";
 import CreatePostScreen from "../screens/CreatePostScreen";
+import PostScreen from "../screens/PostScreen";
+import UserProfileScreen from "../screens/UserProfileScreen";
 import VideosScreen from "../screens/VideosScreen";
 import CreateVideoScreen from "../screens/CreateVideoScreen";
+import VideoStudioScreen from "../screens/VideoStudioScreen";
 import AdminConsoleScreen from "../screens/AdminConsoleScreen";
 import AgentDashboardScreen from "../screens/AgentDashboardScreen";
 import MarketplaceScreen from "../screens/MarketplaceScreen";
@@ -81,6 +89,11 @@ export type RootStackParamList = {
   VenueBookings: undefined;
   Stays: undefined;
   GuestHouses: undefined;
+  ListStay: { kind: "hotel" | "guestHouse" | "venue" };
+  PlaceRooms: { endpoint: "hotels" | "guest-houses"; placeId: string };
+  ManageStay: { kind: "hotel" | "guestHouse" | "venue" };
+  ListHostel: undefined;
+  HostelOwner: { hostelId?: string } | undefined;
   StudentHostels: undefined;
   WantedBoard: undefined;
   Favorites: undefined;
@@ -89,10 +102,13 @@ export type RootStackParamList = {
   Comparison: undefined;
   Messages: undefined;
   Conversation: { conversationId: string; participantNames: string };
-  Feed: { tab?: "forYou" | "following" | "mine" } | undefined;
-  CreatePost: { linkedListingId?: string } | undefined;
+  Feed: { tab?: "forYou" | "following" | "saved" | "mine"; authorId?: string; authorName?: string } | undefined;
+  Post: { postId: string };
+  UserProfile: { userId: string };
+  CreatePost: { linkedListingId?: string; story?: boolean } | undefined;
   Videos: undefined;
   CreateVideo: { linkedListingId?: string } | undefined;
+  VideoStudio: undefined;
   AdminConsole: undefined;
   AgentDashboard: undefined;
   Marketplace: undefined;
@@ -188,6 +204,11 @@ export default function AppNavigator() {
         <Stack.Screen name="VenueBookings" component={VenueBookingsScreen} options={{ title: "My Venue Bookings" }} />
         <Stack.Screen name="Stays" component={StaysScreen} options={{ title: "My Stays" }} />
         <Stack.Screen name="GuestHouses" component={GuestHousesScreen} options={{ title: "Guest Houses" }} />
+        <Stack.Screen name="ListStay" component={ListStayScreen} />
+        <Stack.Screen name="PlaceRooms" component={PlaceRoomsScreen} options={{ title: "Rooms" }} />
+        <Stack.Screen name="ManageStay" component={ManageStayScreen} />
+        <Stack.Screen name="ListHostel" component={ListHostelScreen} options={{ title: "List a student hostel" }} />
+        <Stack.Screen name="HostelOwner" component={HostelOwnerScreen} />
         <Stack.Screen name="StudentHostels" component={StudentHostelsScreen} options={{ title: "Student Hostels" }} />
         <Stack.Screen name="WantedBoard" component={WantedBoardScreen} options={{ title: "Looking For..." }} />
         <Stack.Screen name="Favorites" component={FavoritesScreen} options={{ title: "Saved Listings" }} />
@@ -198,8 +219,11 @@ export default function AppNavigator() {
         <Stack.Screen name="Conversation" component={ConversationScreen} options={({ route }) => ({ title: route.params.participantNames })} />
         <Stack.Screen name="Feed" component={FeedScreen} options={{ title: "Feed" }} />
         <Stack.Screen name="CreatePost" component={CreatePostScreen} options={{ title: "Create a Post" }} />
+        <Stack.Screen name="Post" component={PostScreen} options={{ title: "Post" }} />
+        <Stack.Screen name="UserProfile" component={UserProfileScreen} options={{ title: "Profile" }} />
         <Stack.Screen name="Videos" component={VideosScreen} options={{ title: "Videos" }} />
         <Stack.Screen name="CreateVideo" component={CreateVideoScreen} options={{ title: "Post a video" }} />
+        <Stack.Screen name="VideoStudio" component={VideoStudioScreen} options={{ title: "Creator studio" }} />
         <Stack.Screen name="AdminConsole" component={AdminConsoleScreen} options={{ title: "Admin Console" }} />
         <Stack.Screen name="AgentDashboard" component={AgentDashboardScreen} options={{ title: "My Dashboard" }} />
         <Stack.Screen name="Marketplace" component={MarketplaceScreen} options={{ title: t("mkt.nav.marketplace") }} />

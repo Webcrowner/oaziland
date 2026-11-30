@@ -6,9 +6,11 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { createEventBooking, searchVenues, type Venue, type VenueSpaceSummary } from "../lib/api";
 import { localNowString, validateVenueBooking } from "../lib/venueBookings";
 import type { RootStackParamList } from "../navigation/AppNavigator";
+import { useI18n } from "../i18n";
 
 /** Event venues: browse, book a space (the deposit is paid from "My venue bookings"), and open your bookings. */
 export default function EventsScreen() {
+  const { t } = useI18n();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [venues, setVenues] = useState<Venue[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,9 +81,17 @@ export default function EventsScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
-          <TouchableOpacity style={styles.bookingsButton} onPress={() => navigation.navigate("VenueBookings")}>
-            <Text style={styles.bookingsButtonText}>My venue bookings</Text>
-          </TouchableOpacity>
+          <View>
+            <TouchableOpacity style={styles.listButton} onPress={() => navigation.navigate("ListStay", { kind: "venue" })}>
+              <Text style={styles.listButtonText}>{t("stay.listButton.venue")}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.manageButton} onPress={() => navigation.navigate("ManageStay", { kind: "venue" })}>
+              <Text style={styles.manageButtonText}>{t("manage.button")}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.bookingsButton} onPress={() => navigation.navigate("VenueBookings")}>
+              <Text style={styles.bookingsButtonText}>My venue bookings</Text>
+            </TouchableOpacity>
+          </View>
         }
         ListEmptyComponent={<Text style={styles.empty}>No verified venues are listed yet.</Text>}
         renderItem={({ item }) => {
@@ -144,6 +154,10 @@ const styles = StyleSheet.create({
   list: { padding: 16 },
   empty: { textAlign: "center", color: "#6B7280", marginTop: 40 },
   bookingsButton: { backgroundColor: "#1B2A4A", borderRadius: 8, paddingVertical: 12, alignItems: "center", marginBottom: 16 },
+  listButton: { backgroundColor: "#C9A227", borderRadius: 8, paddingVertical: 12, alignItems: "center", marginBottom: 12 },
+  listButtonText: { color: "#1B2A4A", fontWeight: "700" },
+  manageButton: { borderWidth: 1, borderColor: "#1B2A4A", borderRadius: 8, paddingVertical: 10, alignItems: "center", marginBottom: 12 },
+  manageButtonText: { color: "#1B2A4A", fontWeight: "700" },
   bookingsButtonText: { color: "#fff", fontWeight: "700" },
   card: { backgroundColor: "#fff", borderRadius: 10, marginBottom: 16, overflow: "hidden", borderWidth: 1, borderColor: "#E5E7EB" },
   imagePlaceholder: { height: 140, backgroundColor: "#E5E7EB", justifyContent: "center", alignItems: "center" },

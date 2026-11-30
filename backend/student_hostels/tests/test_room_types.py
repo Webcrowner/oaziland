@@ -133,3 +133,51 @@ def test_owners_cannot_book_their_own_rooms_and_unknown_room_types_are_refused(o
 class _NoLock:
     def release_owned(self, key, owner_token):
         pass
+
+
+@pytest.mark.django_db
+def test_one_form_creates_all_the_rooms_of_a_type_with_the_same_price_and_details(owner, hostel):
+    response = post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_count": 5, "room_prefix": "B-"})
+    assert response.status_code == 200, response.data
+    [row] = response.data["room_types"]
+    assert row["rooms"] == ["B-101", "B-102", "B-103", "B-104", "B-105"] and row["room_count"] == 5
+    assert (row["total_places"], row["price_xaf"]) == (5, "40000.00")
+    assert {r["unit_type"] for r in response.data["rooms"]} == {"SELF_CONTAIN"}
+
+    # A shared-room type: every room gets its beds, and new codes never clash with existing ones.
+    shared = {"name": "Shared 4 beds", "unit_type": "SHARED_ROOM", "occupancy_model": "PER_BED", "beds_per_room": 4,
+              "price_xaf": "15000", "price_period": "MONTH", "room_count": 3}
+    two = post(owner, hostel, "room-types", {**shared, "room_prefix": "B-"})
+    shared_row = next(r for r in two.data["room_types"] if r["name"] == "Shared 4 beds")
+    assert shared_row["rooms"] == ["B-106", "B-107", "B-108"] and shared_row["total_places"] == 12
+
+
+@pytest.mark.django_db
+def test_editing_the_room_type_updates_every_room_and_the_count_can_grow_or_shrink(owner, hostel):
+    created = post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_count": 3}).data["room_types"][0]
+
+    edited = post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_type": created["id"], "price_xaf": "45000", "room_count": 5})
+    [row] = edited.data["room_types"]
+    assert row["room_count"] == 5 and row["price_xaf"] == "45000.00"
+    assert row["rooms"] == ["101", "102", "103", "104", "105"]
+
+    shrunk = post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_type": created["id"], "room_count": 2})
+    assert shrunk.data["room_types"][0]["rooms"] == ["101", "102"]
+    assert post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_type": created["id"], "room_count": 9999}).status_code == 400
+    # Leaving the count out never touches the rooms.
+    kept = post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_type": created["id"], "description": "New"})
+    assert kept.data["room_types"][0]["room_count"] == 2
+
+
+@pytest.mark.django_db
+def test_rooms_with_booked_places_cannot_be_removed_and_a_bad_count_changes_nothing(owner, hostel):
+    created = post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_count": 2}).data["room_types"][0]
+    room_type = HostelRoomType.objects.get(pk=created["id"])
+    _, client = student("bulk_student", "+237699930041")
+    assert book(client, room_type).status_code == 201
+
+    blocked = post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_type": created["id"], "room_count": 0})
+    assert blocked.status_code == 400
+    assert board(owner, hostel)["room_types"][0]["room_count"] == 2
+    ok = post(owner, hostel, "room-types", {**SELF_CONTAIN, "room_type": created["id"], "room_count": 1})
+    assert ok.status_code == 200 and ok.data["room_types"][0]["available_places"] == 0

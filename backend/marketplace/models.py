@@ -883,6 +883,23 @@ class RideEmergencyContact(models.Model):
         db_table = "ride_emergency_contacts"
 
 
+class DriverSos(models.Model):
+    """A driver asking for help while NOT on an accepted or running trip (waiting for a request, driving to a pickup,
+    stopped between rides). During a trip the SOS is raised on the ride itself (RideBooking.sos_*), which carries
+    the rider and route. Pressing again while this one is open updates it instead of creating another."""
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="driver_sos_alerts")
+    latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    note = models.CharField(max_length=500, blank=True)
+    raised_at = models.DateTimeField()
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        db_table = "driver_sos_alerts"
+        ordering = ["-raised_at"]
+
+
 class RideIssueCategory(models.TextChoices):
     FARE = "FARE", "Fare or payment problem"
     ROUTE = "ROUTE", "Route or drop-off problem"

@@ -25,6 +25,10 @@ import {
   getAdminVisitorSummary,
   listHotelsForAdmin,
   verifyHotel,
+  listGuestHousesForAdmin,
+  verifyGuestHouse,
+  listStudentHostelsForAdmin,
+  verifyStudentHostel,
   listVenuesForAdmin,
   verifyVenue,
   listDriversForAdmin,
@@ -40,6 +44,8 @@ import {
   listAdminWelfareAlerts,
   resolveAdminWelfareAlert,
   listAdminSosRides,
+  listAdminDriverSos,
+  resolveAdminDriverSos,
   listAdminRideIssues,
   resolveAdminSosRide,
   listAdminUsers,
@@ -61,12 +67,15 @@ import {
   type AdminServiceDisputeItem,
   type ServiceDisputeOutcome,
   type Hotel,
+  type GuestHouse,
+  type StudentHostel,
   type Venue,
   type DriverProfileItem,
   type TechnicianProfileItem,
   type Listing,
   type AdminWelfareAlert,
   type AdminSosRide,
+  type AdminDriverSos,
   type AdminUser,
   type AssignableRole,
 } from "@/lib/api";
@@ -273,6 +282,8 @@ export default function AdminConsolePage() {
   // Queues
   const [pendingProperties, setPendingProperties] = useState<Listing[]>([]);
   const [pendingHotels, setPendingHotels] = useState<Hotel[]>([]);
+  const [pendingGuestHouses, setPendingGuestHouses] = useState<GuestHouse[]>([]);
+  const [pendingHostels, setPendingHostels] = useState<StudentHostel[]>([]);
   const [pendingVenues, setPendingVenues] = useState<Venue[]>([]);
   const [pendingDrivers, setPendingDrivers] = useState<DriverProfileItem[]>([]);
   const [pendingTechnicians, setPendingTechnicians] = useState<TechnicianProfileItem[]>([]);
@@ -285,6 +296,7 @@ export default function AdminConsolePage() {
   const [splitDisputeId, setSplitDisputeId] = useState<string | null>(null);
   const [welfareAlerts, setWelfareAlerts] = useState<AdminWelfareAlert[]>([]);
   const [sosRides, setSosRides] = useState<AdminSosRide[]>([]);
+  const [driverSos, setDriverSos] = useState<AdminDriverSos[]>([]);
   const [openRideIssues, setOpenRideIssues] = useState(0);
   // Set when an admin jumps from an SOS card to the full trip view.
   const [focusRideId, setFocusRideId] = useState<string | null>(null);
@@ -361,6 +373,25 @@ export default function AdminConsolePage() {
     },
     []
   );
+
+  // Drivers' SOS raised outside a trip: same sound and browser alert as a ride SOS.
+  const notifyNewDriverSos = useCallback((incoming: AdminDriverSos[]) => {
+    let hasNew = false;
+    for (const alert of incoming) {
+      const key = `driver:${alert.id}:${alert.raised_at}`;
+      if (seenSosKeysRef.current.has(key)) continue;
+      seenSosKeysRef.current.add(key);
+      hasNew = true;
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(`🆘 OaziGo driver SOS — ${alert.driver?.name ?? ""}`, { body: alert.note || alert.driver?.phone || "", tag: key });
+        } catch {
+          // Ignore notification errors in restricted contexts.
+        }
+      }
+    }
+    if (hasNew) playSosAlertTone();
+  }, []);
 
   // Real server-side filtering + pagination for the Users queue —
   // account_status/role are sent to the API and paged with ?page=,
@@ -480,6 +511,8 @@ export default function AdminConsolePage() {
         reportsData,
         disputesData,
         hotelsData,
+        guestHousesData,
+        hostelsData,
         venuesData,
         driversData,
         techniciansData,
@@ -489,6 +522,7 @@ export default function AdminConsolePage() {
         verifiedTechniciansData,
         sosRidesData,
         rideIssuesData,
+        driverSosData,
       ] = await Promise.all([
         getAdminConsoleSummary(token),
         soft(listAdminPendingPropertyListings(token)),
@@ -496,6 +530,8 @@ export default function AdminConsolePage() {
         soft(listAdminContentReports(token)),
         soft(listAdminDisputeCases(token)),
         soft(listHotelsForAdmin(token, true)),
+        soft(listGuestHousesForAdmin(token, true)),
+        soft(listStudentHostelsForAdmin(token, true)),
         soft(listVenuesForAdmin(token, true)),
         soft(listDriversForAdmin(token)),
         soft(listTechniciansForAdmin(token)),
@@ -505,6 +541,7 @@ export default function AdminConsolePage() {
         soft(listTechniciansForAdmin(token, "verified")),
         soft(listAdminSosRides(token)),
         soft(listAdminRideIssues(token)),
+        soft(listAdminDriverSos(token)),
       ]);
       setSummary(summaryData);
       if (propertiesData) setPendingProperties(propertiesData.results || []);
@@ -512,6 +549,8 @@ export default function AdminConsolePage() {
       if (reportsData) setReports(reportsData.results || []);
       if (disputesData) setDisputes(disputesData.results || []);
       if (hotelsData) setPendingHotels((hotelsData.results || []).filter((h) => !h.verified));
+      if (guestHousesData) setPendingGuestHouses((guestHousesData.results || []).filter((g) => g.verified === false));
+      if (hostelsData) setPendingHostels((hostelsData.results || []).filter((h) => h.verified === false));
       if (venuesData) setPendingVenues((venuesData.results || []).filter((v) => !v.verified));
       if (driversData) setPendingDrivers(driversData.results || []);
       if (techniciansData) setPendingTechnicians(techniciansData.results || []);
@@ -525,6 +564,10 @@ export default function AdminConsolePage() {
         notifyNewSosRides(openSos);
       }
       if (rideIssuesData) setOpenRideIssues(rideIssuesData.count);
+      if (driverSosData) {
+        setDriverSos(driverSosData.results || []);
+        notifyNewDriverSos(driverSosData.results || []);
+      }
       setLoadProblem(partial ? { rateLimited: false, retryAfter: null, partial: true } : null);
       setStatus("ready");
     } catch (err) {
@@ -543,7 +586,7 @@ export default function AdminConsolePage() {
         setStatus((prev) => (prev === "ready" ? "ready" : "error"));
       }
     }
-  }, [token, notifyNewSosRides]);
+  }, [token, notifyNewSosRides, notifyNewDriverSos]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadAll());
@@ -559,9 +602,15 @@ export default function AdminConsolePage() {
           notifyNewSosRides(openSos);
         })
         .catch(() => {});
+      listAdminDriverSos(token)
+        .then((data) => {
+          setDriverSos(data.results || []);
+          notifyNewDriverSos(data.results || []);
+        })
+        .catch(() => {});
     }, 15000);
     return () => clearInterval(interval);
-  }, [token, status, notifyNewSosRides]);
+  }, [token, status, notifyNewSosRides, notifyNewDriverSos]);
 
   async function enableBrowserSosAlerts() {
     if (typeof window === "undefined" || !("Notification" in window)) return;
@@ -768,6 +817,26 @@ export default function AdminConsolePage() {
     loadAll();
   }
 
+  async function handleVerifyGuestHouse(id: string) {
+    if (!token) return;
+    const res = await verifyGuestHouse(id, token);
+    if (!res.ok) {
+      await dialogs.notify(t("actionFailed"));
+      return;
+    }
+    loadAll();
+  }
+
+  async function handleVerifyHostel(id: string) {
+    if (!token) return;
+    const res = await verifyStudentHostel(id, token);
+    if (!res.ok) {
+      await dialogs.notify(t("actionFailed"));
+      return;
+    }
+    loadAll();
+  }
+
   async function handleVerifyVenue(id: string) {
     if (!token) return;
     const res = await verifyVenue(id, token);
@@ -829,6 +898,16 @@ export default function AdminConsolePage() {
   }
 
   // Actions: OaziGo SOS
+  async function handleResolveDriverSos(id: number) {
+    if (!token) return;
+    const res = await resolveAdminDriverSos(id, token);
+    if (!res.ok) {
+      await dialogs.notify(t("actionFailed"));
+      return;
+    }
+    loadAll();
+  }
+
   async function handleResolveSos(id: string) {
     if (!token) return;
     const res = await resolveAdminSosRide(id, token);
@@ -1019,7 +1098,7 @@ export default function AdminConsolePage() {
     );
   }
 
-  const pendingListingsTotal = pendingHotels.length + pendingVenues.length + pendingDrivers.length + pendingTechnicians.length;
+  const pendingListingsTotal = pendingHotels.length + pendingGuestHouses.length + pendingHostels.length + pendingVenues.length + pendingDrivers.length + pendingTechnicians.length;
   const isSuperAdmin = summary.is_super_admin ?? false;
   const supportCount = (summary.support_tickets_awaiting ?? 0) + (summary.open_contact_messages ?? 0);
   const pendingVerifications = summary.pending_verification_requests ?? 0;
@@ -1078,7 +1157,7 @@ export default function AdminConsolePage() {
     { key: "welfare", label: t("tabWelfareAlerts"), count: welfareAlerts.filter((w) => !w.resolved_at).length, isUrgent: welfareAlerts.filter((w) => !w.resolved_at).length > 0 },
 
     { key: "rooms", label: t("tabRooms") },
-    { key: "sos", label: t("tabSos"), count: sosRides.length, isUrgent: sosRides.length > 0 },
+    { key: "sos", label: t("tabSos"), count: sosRides.length + driverSos.length, isUrgent: sosRides.length + driverSos.length > 0 },
     { key: "rides", label: t("tabRides"), count: openRideIssues },
     { key: "users", label: t("tabUsers"), count: summary.flagged_users_count ?? 0, isUrgent: (summary.flagged_users_count ?? 0) > 0 },
     { key: "support", label: t("tabSupport"), count: supportCount, isUrgent: (summary.support_tickets_awaiting ?? 0) > 0 },
@@ -1149,7 +1228,7 @@ export default function AdminConsolePage() {
         { key: "welfare", label: t("tabWelfareAlerts"), count: welfareAlerts.filter((w) => !w.resolved_at).length, isUrgent: welfareAlerts.filter((w) => !w.resolved_at).length > 0 },
 
         { key: "rooms", label: t("tabRooms") },
-        { key: "sos", label: t("tabSos"), count: sosRides.length, isUrgent: sosRides.length > 0 },
+        { key: "sos", label: t("tabSos"), count: sosRides.length + driverSos.length, isUrgent: sosRides.length + driverSos.length > 0 },
         { key: "rides", label: t("tabRides"), count: openRideIssues },
         { key: "users", label: t("tabUsers"), count: summary.flagged_users_count ?? 0, isUrgent: (summary.flagged_users_count ?? 0) > 0 },
         { key: "support", label: t("tabSupport"), count: supportCount, isUrgent: (summary.support_tickets_awaiting ?? 0) > 0 },
@@ -1167,6 +1246,7 @@ export default function AdminConsolePage() {
     serviceDisputes.length +
     welfareAlerts.filter((w) => !w.resolved_at).length +
     sosRides.length +
+    driverSos.length +
     openRideIssues +
     (summary.pending_withdrawals ?? 0) +
     (summary.stuck_payments ?? 0) +
@@ -1285,14 +1365,16 @@ export default function AdminConsolePage() {
         </div>
       )}
 
-      {sosRides.length > 0 && (
+      {sosRides.length + driverSos.length > 0 && (
         <div className="mb-6 rounded-2xl border-2 border-red-500 bg-red-50 px-5 py-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
           <div className="flex items-center gap-3">
             <span className="text-xl">🆘</span>
             <div>
-              <p className="text-sm font-black text-red-900">{t("sosUrgentBanner", { count: sosRides.length })}</p>
+              <p className="text-sm font-black text-red-900">{t("sosUrgentBanner", { count: sosRides.length + driverSos.length })}</p>
               <p className="text-xs text-red-700">
-                {sosRides[0].raised_by?.name ?? "—"} ({sosRides[0].raised_by?.phone}) · {sosRides[0].pickup_description} → {sosRides[0].dropoff_description}
+                {sosRides.length > 0
+                  ? <>{sosRides[0].raised_by?.name ?? "—"} ({sosRides[0].raised_by?.phone}) · {sosRides[0].pickup_description} → {sosRides[0].dropoff_description}</>
+                  : <>{driverSos[0].driver?.name ?? "—"} ({driverSos[0].driver?.phone}) · {t("sosDriverBadge")}</>}
               </p>
             </div>
           </div>
@@ -1310,7 +1392,7 @@ export default function AdminConsolePage() {
                 onClick={() => setTab("sos")}
                 className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 text-white hover:bg-red-700 cursor-pointer"
               >
-                {t("tabSos")} ({sosRides.length})
+                {t("tabSos")} ({sosRides.length + driverSos.length})
               </button>
             )}
           </div>
@@ -1744,6 +1826,54 @@ export default function AdminConsolePage() {
                     className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm"
                   >
                     {t("verifyHotel")}
+                  </button>
+                </div>
+              ))}
+
+              {pendingGuestHouses.map((g) => (
+                <div
+                  key={g.id}
+                  className="border border-slate-200/80 rounded-2xl p-5 bg-white shadow-sm flex items-center justify-between flex-wrap gap-3"
+                >
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md mb-1 inline-block">
+                      {t("guestHouseReview")}
+                    </span>
+                    <h4 className="font-bold text-slate-900 text-sm">{g.name || t("guestHouse")} — {g.quarter_name}</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {t("roomTypesCount", { count: g.room_types.length })}
+                      {g.listed_by_name ? ` • ${t("listedByAgent", { agent: g.listed_by_name })}` : ""}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleVerifyGuestHouse(g.id)}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm"
+                  >
+                    {t("verifyGuestHouse")}
+                  </button>
+                </div>
+              ))}
+
+              {pendingHostels.map((h) => (
+                <div
+                  key={h.id}
+                  className="border border-slate-200/80 rounded-2xl p-5 bg-white shadow-sm flex items-center justify-between flex-wrap gap-3"
+                >
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md mb-1 inline-block">
+                      {t("hostelReview")}
+                    </span>
+                    <h4 className="font-bold text-slate-900 text-sm">{h.name || t("studentHostel")} — {h.quarter_name}</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {t("roomTypesCount", { count: h.room_types?.length ?? 0 })}
+                      {h.listed_by_name ? ` • ${t("listedByAgent", { agent: h.listed_by_name })}` : ""}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleVerifyHostel(h.id)}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm"
+                  >
+                    {t("verifyHostel")}
                   </button>
                 </div>
               ))}
@@ -2295,7 +2425,52 @@ export default function AdminConsolePage() {
 
       {tab === "sos" && (
         <div className="space-y-4 animate-rise-in">
-          {sosRides.length === 0 ? (
+          {driverSos.map((alert) => {
+            const lat = alert.latitude ?? alert.last_latitude;
+            const lng = alert.longitude ?? alert.last_longitude;
+            return (
+              <div key={`driver-${alert.id}`} className="border-2 border-red-300 rounded-2xl p-5 bg-white shadow-sm flex flex-col md:flex-row items-start justify-between gap-4">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Badge variant="clay">{t("sosDriverBadge")}</Badge>
+                    <span className="font-bold text-slate-900 text-sm">
+                      {alert.driver?.name ?? "—"} <span className="font-normal text-slate-500">({alert.driver?.phone})</span>
+                    </span>
+                    <span className="text-[11px] text-slate-400">{new Date(alert.raised_at).toLocaleString()}</span>
+                  </div>
+                  <p className="text-xs text-slate-700">{t("sosDriverNotOnTrip")} · {alert.is_online ? t("sosDriverOnline") : t("sosDriverOffline")}</p>
+                  {alert.note && <p className="text-xs text-slate-800 font-medium">“{alert.note}”</p>}
+                  {alert.vehicles.length > 0 && (
+                    <p className="text-[11px] text-slate-500">
+                      {t("sosDriverVehicles")}: {alert.vehicles.map((v) => `${v.make} ${v.model}, ${v.plate_number}`).join(" · ")}
+                    </p>
+                  )}
+                  {alert.driver_contact && (
+                    <p className="text-[11px] text-slate-500">{t("sosContact")}: {alert.driver_contact.name} ({alert.driver_contact.phone})</p>
+                  )}
+                  {lat && lng ? (
+                    <a
+                      href={`https://www.google.com/maps?q=${lat},${lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block text-[11px] font-bold text-amber-700 underline"
+                    >
+                      {alert.latitude ? t("sosOpenMap") : t("sosLastKnown")}
+                    </a>
+                  ) : (
+                    <p className="text-[11px] text-slate-400">{t("sosNoLocation")}</p>
+                  )}
+                </div>
+                <button
+                  onClick={() => handleResolveDriverSos(alert.id)}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors whitespace-nowrap shadow-sm"
+                >
+                  {t("markResolved")}
+                </button>
+              </div>
+            );
+          })}
+          {sosRides.length === 0 && driverSos.length === 0 ? (
             <div className="p-12 text-center rounded-2xl border border-dashed border-slate-200 bg-white">
               <p className="text-sm font-semibold text-slate-600">{t("noItems")}</p>
               <p className="text-xs text-slate-400 mt-1">{t("sosEmpty")}</p>

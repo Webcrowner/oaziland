@@ -98,6 +98,19 @@ def test_owners_see_their_hostels_admins_see_all_and_strangers_nothing(owner, ho
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("method", ["put", "patch", "delete"])
+def test_a_student_hostel_cannot_be_rewritten_or_deleted_by_plain_http(owner, hostel, method):
+    stranger = make_user("hr_plain_stranger", "+237699920009")
+
+    for user in (stranger, owner):
+        response = getattr(client_for(user), method)(f"/api/student-hostels/{hostel.pk}/", {"name": "Hijacked"}, format="json")
+        assert response.status_code == 405
+
+    hostel.refresh_from_db()
+    assert hostel.name != "Hijacked"
+
+
+@pytest.mark.django_db
 def test_a_manager_with_a_booking_contract_can_manage_but_not_a_maintenance_one(owner, hostel):
     manager_user = make_user("hr_manager", "+237699920004")
     manager = ManagerProfile.objects.create(account_user=manager_user, manager_type=ManagerType.STAFF)

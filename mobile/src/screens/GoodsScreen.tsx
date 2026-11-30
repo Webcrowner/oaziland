@@ -3,7 +3,9 @@ import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Image, A
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as ImagePicker from "expo-image-picker";
-import { addMarketplaceMedia, createMarketplaceListing, listQuarters, uploadMediaFile, type GoodsListing, type MediaUploadResult, type Quarter } from "../lib/api";
+import { addMarketplaceMedia, createMarketplaceListing, listQuarters, type GoodsListing, type MediaUploadResult, type Quarter } from "../lib/api";
+import { useMediaUpload } from "../lib/useMediaUpload";
+import UploadProgress from "../components/UploadProgress";
 import { useMarketplaceListings } from "../lib/useMarketplaceListings";
 import LoadMoreButton from "../components/LoadMoreButton";
 import TopBadge from "../components/TopBadge";
@@ -30,9 +32,10 @@ export default function GoodsScreen() {
   const [quarters, setQuarters] = useState<Quarter[]>([]);
   const [coords, setCoords] = useState<Coords | null>(null);
   const [media, setMedia] = useState<MediaUploadResult[]>([]);
-  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const { upload, cancel, progress } = useMediaUpload(setError);
+  const uploadingMedia = progress !== null;
 
   const setField = <K extends keyof GoodsDraft>(key: K, value: GoodsDraft[K]) => setDraft((prev) => ({ ...prev, [key]: value }));
 
@@ -48,17 +51,8 @@ export default function GoodsScreen() {
     if (status !== "granted") return;
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], quality: 0.7 });
     if (result.canceled || !result.assets?.[0]) return;
-    setUploadingMedia(true);
-    try {
-      const asset = result.assets[0];
-      const mimeType = asset.mimeType || (asset.type === "video" ? "video/mp4" : "image/jpeg");
-      const uploaded = await uploadMediaFile(asset.uri, mimeType, "marketplace");
-      setMedia((prev) => (prev.length >= MAX_GOODS_MEDIA ? prev : [...prev, uploaded]));
-    } catch {
-      setError(t("goods.form.uploadFailed"));
-    } finally {
-      setUploadingMedia(false);
-    }
+    const uploaded = await upload(result.assets[0], "marketplace");
+    if (uploaded) setMedia((prev) => (prev.length >= MAX_GOODS_MEDIA ? prev : [...prev, uploaded]));
   }
 
   async function handleSubmit() {
@@ -181,9 +175,11 @@ export default function GoodsScreen() {
 
           <MarketplaceFormLocation quarters={quarters} quarterId={draft.quarterId} onQuarterChange={(id) => setField("quarterId", id)} coords={coords} onCoordsChange={setCoords} />
 
-          <TouchableOpacity style={styles.photoButton} onPress={handlePickPhoto} disabled={uploadingMedia || media.length >= MAX_GOODS_MEDIA}>
-            {uploadingMedia ? <ActivityIndicator color="#1B2A4A" /> : <Text style={styles.photoButtonText}>{t("goods.form.addPhoto")}</Text>}
-          </TouchableOpacity>
+          {progress ? <UploadProgress progress={progress} onCancel={cancel} /> : (
+            <TouchableOpacity style={styles.photoButton} onPress={handlePickPhoto} disabled={uploadingMedia || media.length >= MAX_GOODS_MEDIA}>
+              <Text style={styles.photoButtonText}>{t("goods.form.addPhoto")}</Text>
+            </TouchableOpacity>
+          )}
           {media.length > 0 && <Text style={styles.mediaCount}>{t("goods.form.attached", { count: media.length, max: MAX_GOODS_MEDIA })}</Text>}
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 

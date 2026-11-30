@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useEffect, useState } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { boostMarketplaceListing, getMarketplaceBoostOptions, type MarketplaceBoostOption, type MarketplaceCategory } from "@/lib/api";
@@ -98,9 +99,8 @@ export default function MarketplaceBoostPanel({
         <label className="flex items-center gap-1.5"><input type="radio" name={`pay-${listingId}`} checked={payWith === "MOMO"} onChange={() => setPayWith("MOMO")} /> <span>{t("payMomo")}</span> <MomoBadges size={14} /></label>
       </fieldset>
       {payWith === "MOMO" && (
-        <input
-          type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)}
-          placeholder={t("phonePlaceholder")} aria-label={t("phonePlaceholder")} className="border rounded-lg px-3 py-2 text-sm"
+        <PhoneInput
+          required value={phone} onChange={setPhone} aria-label={t("phonePlaceholder")} className="border rounded-lg px-3 py-2 text-sm"
         />
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}

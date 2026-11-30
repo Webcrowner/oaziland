@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import QRCode from "qrcode";
 import {
   IconShare,
@@ -26,6 +27,7 @@ export default function ShareAndQrModal({
   isOpen,
   onClose,
 }: ShareAndQrModalProps) {
+  const t = useTranslations("ShareQr");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [qrGenerated, setQrGenerated] = useState(false);
@@ -72,7 +74,7 @@ export default function ShareAndQrModal({
       setTimeout(() => setCopied(false), 2500);
     } catch {
       // Fallback prompt
-      window.prompt("Copy link:", url);
+      window.prompt(t("copyPrompt"), url);
     }
   }
 
@@ -114,7 +116,7 @@ export default function ShareAndQrModal({
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors"
-          aria-label="Close"
+          aria-label={t("close")}
         >
           <IconX size={20} />
         </button>
@@ -130,7 +132,7 @@ export default function ShareAndQrModal({
         <div className="my-6 p-4 bg-slate-50 border border-slate-200/70 rounded-2xl flex flex-col items-center justify-center">
           <canvas ref={canvasRef} className="rounded-xl shadow-xs max-w-full" />
           <p className="text-xs text-slate-400 mt-2 font-medium">
-            Scan with any camera or QR scanner
+            {t("scan")}
           </p>
         </div>
 
@@ -143,7 +145,7 @@ export default function ShareAndQrModal({
             className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs bg-slate-900 text-white hover:bg-slate-800 transition-all shadow-sm disabled:opacity-50"
           >
             <IconDownload size={15} />
-            <span>Download QR</span>
+            <span>{t("download")}</span>
           </button>
 
           <button
@@ -152,7 +154,7 @@ export default function ShareAndQrModal({
             className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs bg-amber-400 text-slate-950 hover:bg-amber-300 transition-all shadow-sm"
           >
             <IconShare size={15} />
-            <span>Share Page</span>
+            <span>{t("share")}</span>
           </button>
         </div>
 
@@ -172,12 +174,12 @@ export default function ShareAndQrModal({
             {copied ? (
               <>
                 <IconCheckCircle size={14} className="text-emerald-600" />
-                <span className="text-emerald-700">Copied</span>
+                <span className="text-emerald-700">{t("copied")}</span>
               </>
             ) : (
               <>
                 <IconCopy size={14} />
-                <span>Copy</span>
+                <span>{t("copy")}</span>
               </>
             )}
           </button>

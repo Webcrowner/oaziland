@@ -278,8 +278,8 @@ def rooms_free(room_type, check_in: date, check_out: date, exclude_id=None) -> i
 def ensure_listed(room_type, *, guests: int):
     """Raises unless guests may book this room type online at all, and it sleeps `guests`."""
     place = room_type.place
-    # Hotels are reviewed before guests can book them; guest houses have no review step, only take-downs.
-    if not room_type.is_active or place.deleted_at is not None or (room_type.hotel_id and not place.verified):
+    # Hotels and guest houses are reviewed before guests can book them; a take-down also closes them.
+    if not room_type.is_active or place.deleted_at is not None or not place.verified:
         raise RoomTypeUnavailableError("This room type isn't open for booking right now.")
     if not 1 <= guests <= room_type.capacity:
         raise RoomTypeError(f"This room sleeps 1 to {room_type.capacity} guests.")

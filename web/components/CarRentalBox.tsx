@@ -1,4 +1,5 @@
 "use client";
+import PhoneInput from "@/components/PhoneInput";
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -314,7 +315,7 @@ export default function CarRentalBox({ car }: { car: RentalCarTerms }) {
             </label>
           )}
           <div className="relative">
-            <input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={tb("phonePlaceholder")} aria-label={tb("phonePlaceholder")} className="w-full rounded-lg border pl-3 pr-14 py-2" />
+            <PhoneInput required value={phone} onChange={setPhone} aria-label={tb("phonePlaceholder")} className="w-full rounded-lg border pl-3 pr-14 py-2" />
             <MomoBadges size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
           </div>
           {error && <p role="alert" className="text-red-700">{error}</p>}

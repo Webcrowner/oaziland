@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { routing } from "@/i18n/routing";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+import InstallPrompt from "@/components/InstallPrompt";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import SiteChrome from "@/components/SiteChrome";
@@ -46,6 +47,7 @@ export default async function LocaleLayout({
         <Footer />
       </SiteChrome>
       <ServiceWorkerRegister />
+      <InstallPrompt />
       <SupportChatWidget />
       <GlobalMobileNav />
       <PresenceHeartbeat />
