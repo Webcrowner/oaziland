@@ -179,7 +179,7 @@ def get_admin_console_summary():
     from identity.models import User, AgentProfile, LandlordProfile, TechnicianProfile, AccountStatus
     from transactions.models import Booking, PaymentEscrow, EscrowStatus
     from monetization.models import WithdrawalRequest, WithdrawalStatus
-    from engagement.models import ContactMessage
+    from engagement.models import ContactMessage, Suggestion
     from engagement.services import tickets_awaiting_admin
     from .ai_flags import pending_flag_count
     from .payments import stuck_payment_count
@@ -221,6 +221,7 @@ def get_admin_console_summary():
         "pending_withdrawals": WithdrawalRequest.objects.filter(status=WithdrawalStatus.PENDING).count(),
         "support_tickets_awaiting": tickets_awaiting_admin().count(),
         "open_contact_messages": ContactMessage.objects.filter(resolved=False).count(),
+        "open_suggestions": Suggestion.objects.filter(resolved=False).count(),
         "ai_flags_pending": pending_flag_count(),
         "pending_area_suggestions": AreaSuggestion.objects.filter(status=AreaSuggestionStatus.PENDING).count(),
         "courses_awaiting_review": TrainingProgram.objects.filter(review_requested_at__isnull=False, is_published=False).count(),

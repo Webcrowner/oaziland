@@ -67,7 +67,7 @@ from property_management.views import (
     DisputeMessagesView,
 )
 from marketplace.views import (
-    WarehouseListingViewSet, StoreListingViewSet, BusinessListingViewSet, CarListingViewSet, GoodsListingViewSet, RideViewSet, ListingConditionView, MarketplaceOrderViewSet, MarketplaceOfferViewSet, MarketplaceBoostOptionsView,
+    WarehouseListingViewSet, StoreListingViewSet, BusinessListingViewSet, CarListingViewSet, GoodsListingViewSet, RideViewSet, ListingConditionView, MarketplaceOrderViewSet, MarketplaceOfferViewSet, MarketplaceAuctionViewSet, MarketplaceBoostOptionsView,
     MyDriverProfileView, MyDriverLocationView, MyDriverSosView, MyVehicleViewSet, AdminDriverViewSet, MyEmergencyContactView, AdminSosRideViewSet, AdminDriverSosViewSet, MarketplaceFeedView, MarketplaceSellerView,
     AdminRideViewSet, AdminRideIssueViewSet,
 )
@@ -79,11 +79,12 @@ from marketplace.shop_views import (
 from marketplace.search_views import MarketplaceSearchAssistView, MarketplaceTrendingSearchesView, MarketplaceImageSearchView
 from services.views import (
     ServiceRequestViewSet, FindTechniciansView, TechnicianDirectoryView, MyTechnicianDocumentsView, MyTechnicianDashboardView, MyTechnicianProfileView, AdminTechnicianViewSet,
+    MyTechnicianCredentialsView, MyTechnicianCredentialDetailView, TechnicianCredentialFileView,
     MyTechnicianLocationPingView, MyTechnicianAvailabilityView, FacilityManagementContractViewSet, ProjectManagementCaseViewSet,
     AdminServiceDisputeViewSet,
 )
 from catalogue.views import PartnerServiceCategoryViewSet, RequestPartnerServiceView, MyPartnerServiceRequestsView
-from engagement.views import ContactMessageView, MyBadgesView, MySupportTicketsView, SupportTicketDetailView, AnonymousChatbotView, PublicFaqListView, AdminFaqViewSet, BlockUserView, MyBlockedUsersView, AdminSupportTicketViewSet, AdminContactMessageViewSet, MyVerificationRequestsView
+from engagement.views import ContactMessageView, SuggestionBoxView, AdminSuggestionBoxView, AdminSuggestionViewSet, MyBadgesView, MySupportTicketsView, SupportTicketDetailView, AnonymousChatbotView, PublicFaqListView, AdminFaqViewSet, BlockUserView, MyBlockedUsersView, AdminSupportTicketViewSet, AdminContactMessageViewSet, MyVerificationRequestsView
 from careers.views import TrainingProgramViewSet, MyEnrollmentViewSet, JobPostingViewSet, MyJobApplicationViewSet, JobAlertViewSet, MyEmployerProfileView, PublicEmployerView, MyApplicantProfileView, JobFeatureOptionsView
 from agency.views import (
     AgentPublicProfileView, AgencyPublicProfileView, MyAgentDashboardView, MyAgencyDashboardView, AgentDirectoryView,
@@ -110,11 +111,13 @@ router.register(r"cars", CarListingViewSet, basename="car")
 router.register(r"goods", GoodsListingViewSet, basename="goods")
 router.register(r"marketplace-orders", MarketplaceOrderViewSet, basename="marketplace-order")
 router.register(r"marketplace-offers", MarketplaceOfferViewSet, basename="marketplace-offer")
+router.register(r"marketplace-auctions", MarketplaceAuctionViewSet, basename="marketplace-auction")
 router.register(r"marketplace-coupons", CouponViewSet, basename="marketplace-coupon")
 router.register(r"rides", RideViewSet, basename="ride")
 router.register(r"my-vehicles", MyVehicleViewSet, basename="my-vehicle")
 router.register(r"admin/drivers", AdminDriverViewSet, basename="admin-driver")
 router.register(r"admin/sos-rides", AdminSosRideViewSet, basename="admin-sos-ride")
+router.register(r"admin/suggestions", AdminSuggestionViewSet, basename="admin-suggestion")
 router.register(r"admin/driver-sos", AdminDriverSosViewSet, basename="admin-driver-sos")
 router.register(r"admin/rides", AdminRideViewSet, basename="admin-ride")
 router.register(r"admin/ride-issues", AdminRideIssueViewSet, basename="admin-ride-issue")
@@ -281,6 +284,9 @@ urlpatterns = [
     path('api/my-technician-dashboard/', MyTechnicianDashboardView.as_view(), name='my-technician-dashboard'),
     path('api/my-technician-profile/', MyTechnicianProfileView.as_view(), name='my-technician-profile'),
     path('api/my-technician-documents/', MyTechnicianDocumentsView.as_view(), name='my-technician-documents'),
+    path('api/my-technician-credentials/', MyTechnicianCredentialsView.as_view(), name='my-technician-credentials'),
+    path('api/my-technician-credentials/<uuid:credential_id>/', MyTechnicianCredentialDetailView.as_view(), name='my-technician-credential'),
+    path('api/technician-credential-file/', TechnicianCredentialFileView.as_view(), name='technician-credential-file'),
     path('api/my-technician-location/', MyTechnicianLocationPingView.as_view(), name='my-technician-location'),
     path('api/my-technician-availability/', MyTechnicianAvailabilityView.as_view(), name='my-technician-availability'),
     path('api/my-listings/', MyListingsView.as_view(), name='my-listings'),
@@ -313,6 +319,8 @@ urlpatterns = [
     path('api/admin/greeting-settings/', AdminGreetingSettingsView.as_view(), name='admin-greeting-settings'),
     path('api/admin/feature-settings/', AdminFeatureSettingsView.as_view(), name='admin-feature-settings'),
     path('api/features/', PublicFeaturesView.as_view(), name='public-features'),
+    path('api/suggestion-box/', SuggestionBoxView.as_view(), name='suggestion-box'),
+    path('api/admin/suggestion-box/', AdminSuggestionBoxView.as_view(), name='admin-suggestion-box'),
     path('api/listing-share-message/', ListingShareMessageView.as_view(), name='listing-share-message'),
     path('api/push/config/', PushConfigView.as_view(), name='push-config'),
     path('api/push/devices/', PushDeviceView.as_view(), name='push-devices'),

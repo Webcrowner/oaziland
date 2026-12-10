@@ -86,7 +86,7 @@ export default function RateAndReport({ subjectUserId }: { subjectUserId: string
         {error && <p className="text-red-600 text-xs">{error}</p>}
         <div className="flex gap-2">
           <button type="submit" className="bg-[var(--clay)] text-white text-xs font-semibold px-3 py-1.5 rounded">{t("submitReport")}</button>
-          <button type="button" onClick={() => setMode("idle")} className="text-xs text-gray-500 underline">{t("cancel")}</button>
+          <button type="button" onClick={() => setMode("idle")} className="py-2.5 text-xs text-gray-500 underline">{t("cancel")}</button>
         </div>
       </form>
     );
@@ -109,7 +109,7 @@ export default function RateAndReport({ subjectUserId }: { subjectUserId: string
         ))}
       </div>
       )}
-      <button onClick={() => setMode("reporting")} className="text-xs text-gray-400 underline hover:text-[var(--clay)]">
+      <button onClick={() => setMode("reporting")} className="py-2.5 text-xs text-gray-400 underline hover:text-[var(--clay)]">
         {t("report")}
       </button>
       {error && <p className="text-red-600 text-xs">{error}</p>}

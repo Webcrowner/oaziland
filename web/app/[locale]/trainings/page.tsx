@@ -79,7 +79,7 @@ export default async function TrainingsPage({ searchParams }: { searchParams: Pr
           <p className="mb-4 text-sm font-medium text-slate-500">{t("resultsCount", { count: data.count })}</p>
           <TrainingCatalog programs={data.results} />
           {totalPages > 1 && (
-            <nav className="mt-10 flex items-center justify-center gap-4 text-sm" aria-label="Pagination">
+            <nav className="mt-10 flex items-center justify-center gap-4 text-sm" aria-label={t("pagination")}>
               {page > 1 ? (
                 <Link href={{ pathname: "/trainings", query: query(page - 1) }} className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-[var(--navy)] transition hover:bg-slate-50">
                   {t("previous")}

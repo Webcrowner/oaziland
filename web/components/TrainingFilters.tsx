@@ -70,11 +70,11 @@ export default function TrainingFilters({ initial }: { initial: TrainingFilterVa
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-5 text-sm text-slate-700">
-        <label className="flex cursor-pointer items-center gap-2">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 sm:min-h-0">
           <input type="checkbox" checked={initial.free} onChange={(e) => apply({ free: e.target.checked })} className="h-4 w-4 accent-[var(--navy)]" />
           {t("freeOnly")}
         </label>
-        <label className="flex cursor-pointer items-center gap-2">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 sm:min-h-0">
           <input type="checkbox" checked={initial.certificate} onChange={(e) => apply({ certificate: e.target.checked })} className="h-4 w-4 accent-[var(--navy)]" />
           {t("certificateOnly")}
         </label>

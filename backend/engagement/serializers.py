@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Faq, SupportTicket, SupportMessage, ContactMessage
+from .models import Faq, SupportTicket, SupportMessage, ContactMessage, Suggestion
 
 
 class AdminSupportMessageSerializer(serializers.ModelSerializer):
@@ -68,6 +68,27 @@ class AdminContactMessageSerializer(serializers.ModelSerializer):
         model = ContactMessage
         fields = ["id", "name", "email", "message", "resolved", "created_at"]
         read_only_fields = fields
+
+
+class AdminSuggestionSerializer(serializers.ModelSerializer):
+    """A suggestion with who sent it, so the admin can follow up through chat or the user's profile."""
+    user_id = serializers.SerializerMethodField()
+    user_name = serializers.SerializerMethodField()
+    user_phone = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Suggestion
+        fields = ["id", "category", "text", "resolved", "created_at", "user_id", "user_name", "user_phone"]
+        read_only_fields = fields
+
+    def get_user_id(self, suggestion) -> str:
+        return str(suggestion.user_id)
+
+    def get_user_name(self, suggestion) -> str:
+        return suggestion.user.full_name or suggestion.user.username
+
+    def get_user_phone(self, suggestion) -> str:
+        return suggestion.user.phone
 
 
 class PublicFaqSerializer(serializers.ModelSerializer):

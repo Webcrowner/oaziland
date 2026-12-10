@@ -91,6 +91,17 @@ def test_find_available_technicians_matches_specialty_and_proximity(plumber):
 
 
 @pytest.mark.django_db
+def test_find_available_technicians_never_offers_unverified_ones(plumber):
+    profile = plumber.technician_profile
+    search = dict(category=ServiceCategory.PLUMBING, latitude=Decimal("3.8790"), longitude=Decimal("11.5200"), radius_km=5)
+    assert len(find_available_technicians(**search)) == 1
+
+    profile.is_verified = False  # pending, rejected or revoked
+    profile.save(update_fields=["is_verified"])
+    assert find_available_technicians(**search) == []
+
+
+@pytest.mark.django_db
 def test_full_plumber_service_request_paid_through_oaziland_escrow(plumber, quarter):
     """Prompt 10's literal acceptance criteria."""
     PlatformFeePolicy.objects.update_or_create(category=TransactionCategory.SERVICE_PAYMENT, defaults={"fee_percent": Decimal("4.0")})

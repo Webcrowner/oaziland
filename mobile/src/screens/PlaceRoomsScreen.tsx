@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TextInpu
 import * as SecureStore from "expo-secure-store";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import PhoneInput from "../components/PhoneInput";
+import MediaGallery from "../components/MediaGallery";
 import {
   createRoomReservation, getRoomPlace, getRoomReservation, getStayAvailability, payRoomReservation,
   type Hotel, type RoomTypeSummary, type StayOption,
@@ -182,6 +183,7 @@ export default function PlaceRoomsScreen({ route, navigation }: Props) {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      {(place.photos?.length ?? 0) > 0 ? <MediaGallery media={place.photos ?? []} /> : null}
       <Text style={styles.heading}>{t("room.title")}</Text>
       <View style={styles.dates}>
         <View style={styles.half}>

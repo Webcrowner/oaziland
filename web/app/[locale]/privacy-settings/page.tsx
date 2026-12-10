@@ -169,7 +169,7 @@ export default function PrivacySettingsPage() {
                       aria-label={label}
                       onClick={() => handleToggle(field)}
                       style={{ backgroundColor: on ? "#10b981" : "#cbd5e1", borderColor: on ? "#059669" : "#94a3b8" }}
-                      className="relative h-7 w-12 rounded-full border-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/40"
+                      className="relative h-7 w-12 rounded-full border-2 transition-colors cursor-pointer before:absolute before:-inset-2 before:content-[''] focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/40"
                     >
                       <span
                         className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-md ring-1 ring-black/10 transition-all ${on ? "left-[22px]" : "left-0.5"}`}

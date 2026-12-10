@@ -88,6 +88,28 @@ def test_only_learners_who_started_the_course_can_review_it(course):
 
 
 @pytest.mark.django_db
+def test_only_a_platform_admin_can_remove_another_learners_review(course):
+    program, first, _ = course
+    learner = _user("rv_abused")
+    enrollment = enroll_in_training(program=program, student=learner)
+    _complete(_client(learner), enrollment, first)
+    url = f"/api/trainings/{program.id}/reviews/"
+    posted = _client(learner).post(url, {"score": 1, "text": "Spam spam"}, format="json").data
+    review_id = posted["results"][0]["id"]
+    admin = User.objects.create(username="rv_admin", phone="+237699910001", is_staff=True)
+
+    # Neither the course's own staff (they could hide criticism) nor a bystander can take it down.
+    assert _client(program.provider).delete(f"{url}?review={review_id}").status_code == 403
+    assert _client(_user("rv_bystander")).delete(f"{url}?review={review_id}").status_code == 403
+    assert APIClient().get(url).data["count"] == 1 and APIClient().get(url).data["can_moderate"] is False
+
+    assert _client(admin).get(url).data["can_moderate"] is True
+    assert _client(admin).delete(f"{url}?review={review_id}").data["count"] == 0
+    assert _client(admin).delete(f"{url}?review={review_id}").status_code == 404
+    assert _client(admin).delete(f"{url}?review=not-a-uuid").status_code == 404
+
+
+@pytest.mark.django_db
 def test_completing_a_course_issues_a_verifiable_certificate_and_notifies_both_sides(course):
     program, first, second = course
     learner = _user("rv_graduate")

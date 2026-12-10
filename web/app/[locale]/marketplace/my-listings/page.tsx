@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import {
   listMyMarketplaceListings, updateMarketplaceListing, setMarketplaceListingStatus, deleteMarketplaceListing, listQuarters,
-  renewMarketplaceListing, type ListingStats, type MarketplaceCategory, type MarketplaceAvailability, type Quarter, type VehicleSpec, type GoodsCategory, type GoodsCondition, type GoodsVariant,
+  renewMarketplaceListing, createAuction, cancelAuction, type ListingStats, type MarketplaceCategory, type MarketplaceAvailability, type MarketplaceAuction, type Quarter, type VehicleSpec, type GoodsCategory, type GoodsCondition, type GoodsVariant,
   GOODS_CATEGORIES, GOODS_CONDITIONS,
 } from "@/lib/api";
 import AccountSidebarLayout from "@/components/AccountSidebarLayout";
@@ -149,6 +149,11 @@ export default function MyMarketplaceListingsPage() {
   const [savedConditions, setSavedConditions] = useState<ConditionsDraft | null>(null);
   const [quarters, setQuarters] = useState<Quarter[]>([]);
   const [boostingId, setBoostingId] = useState<string | null>(null);
+  const [auctioningId, setAuctioningId] = useState<string | null>(null);
+  const [aucStart, setAucStart] = useState("");
+  const [aucInc, setAucInc] = useState("500");
+  const [aucReserve, setAucReserve] = useState("");
+  const [aucHours, setAucHours] = useState("24");
   const [saleError, setSaleError] = useState("");
 
   useEffect(() => {
@@ -423,6 +428,14 @@ export default function MyMarketplaceListingsPage() {
                                 ⚡ {tf("runningUntil", { price: Number(listing.sale_price_xaf).toLocaleString(), date: new Date(listing.sale_ends_at).toLocaleString() })}
                               </p>
                             )}
+                            {(listing as { auction?: MarketplaceAuction | null }).auction && (() => {
+                              const auc = (listing as { auction?: MarketplaceAuction | null }).auction!;
+                              return (
+                                <p className="mt-0.5 text-xs font-semibold text-amber-800">
+                                  🔨 Auction ({auc.status}): {Number(auc.highest_bid_xaf ?? auc.starting_bid_xaf).toLocaleString()} XAF · {auc.bid_count} {auc.bid_count === 1 ? "bid" : "bids"}
+                                </p>
+                              );
+                            })()}
                             {listing.stats && (
                               <p className="mt-0.5 text-xs text-slate-500">
                                 👁 {t("statViews", { count: listing.stats.views })} · ♥ {t("statSaves", { count: listing.stats.saves })} · 💬 {t("statChats", { count: listing.stats.chats })}
@@ -476,8 +489,82 @@ export default function MyMarketplaceListingsPage() {
                               {listing.is_boosted ? t("boostExtend") : t("boost")}
                             </button>
                           )}
+                          {!listing.removed_by_moderation && listing.availability_status === "AVAILABLE" && !(listing as { auction?: MarketplaceAuction | null }).auction && (
+                            <button
+                              onClick={() => {
+                                if (auctioningId === listing.id) {
+                                  setAuctioningId(null);
+                                } else {
+                                  setAuctioningId(listing.id);
+                                  setAucStart(String(Math.max(1000, Math.round(Number(listing.price_xaf) * 0.5))));
+                                  setAucInc("500");
+                                  setAucReserve("");
+                                  setAucHours("24");
+                                }
+                              }}
+                              className="text-sm font-semibold text-amber-800 underline cursor-pointer"
+                            >
+                              🔨 Start Auction
+                            </button>
+                          )}
+                          {(() => {
+                            const auc = (listing as { auction?: MarketplaceAuction | null }).auction;
+                            return auc?.is_live && auc.bid_count === 0 ? (
+                              <button
+                                onClick={() => run((token) => cancelAuction(auc.id, token))}
+                                className="text-sm font-semibold text-slate-600 underline cursor-pointer"
+                              >
+                                Cancel Auction
+                              </button>
+                            ) : null;
+                          })()}
                           <button onClick={() => confirmDelete(category, listing.id)} className="text-sm font-semibold text-red-700 underline cursor-pointer">{t("delete")}</button>
                         </div>
+                        {auctioningId === listing.id && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const endsAt = new Date(Date.now() + Number(aucHours) * 3600 * 1000).toISOString();
+                              run(async (token) => {
+                                await createAuction({
+                                  listing_id: listing.id,
+                                  starting_bid_xaf: Number(aucStart),
+                                  min_increment_xaf: Number(aucInc) || 500,
+                                  reserve_price_xaf: aucReserve ? Number(aucReserve) : null,
+                                  ends_at: endsAt,
+                                }, token);
+                                setAuctioningId(null);
+                              });
+                            }}
+                            className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 sm:grid-cols-4"
+                          >
+                            <input
+                              type="number" min="1" required value={aucStart} onChange={(e) => setAucStart(e.target.value)}
+                              placeholder="Starting bid (XAF)" aria-label="Starting bid (XAF)"
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <input
+                              type="number" min="1" required value={aucInc} onChange={(e) => setAucInc(e.target.value)}
+                              placeholder="Min increment (XAF)" aria-label="Min increment (XAF)"
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <input
+                              type="number" min="1" value={aucReserve} onChange={(e) => setAucReserve(e.target.value)}
+                              placeholder="Reserve price (optional)" aria-label="Reserve price (optional)"
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <div className="flex gap-2">
+                              <select value={aucHours} onChange={(e) => setAucHours(e.target.value)} aria-label="Auction duration" className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs">
+                                <option value="12">12 hours</option>
+                                <option value="24">24 hours</option>
+                                <option value="48">48 hours</option>
+                                <option value="72">72 hours</option>
+                              </select>
+                              <button type="submit" className="rounded-lg bg-[var(--navy)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#25396a]">Launch</button>
+                              <button type="button" onClick={() => setAuctioningId(null)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-600">✕</button>
+                            </div>
+                          </form>
+                        )}
                         {boostingId === listing.id && (
                           <MarketplaceBoostPanel
                             category={category} listingId={listing.id}

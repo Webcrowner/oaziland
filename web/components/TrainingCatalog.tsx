@@ -50,12 +50,12 @@ export default function TrainingCatalog({ programs }: { programs: TrainingProgra
             </Link>
             <div className="flex flex-1 flex-col p-5">
               <h2 className="font-[family-name:var(--font-display)] text-lg font-bold leading-snug text-slate-900">
-                <Link href={`/trainings/${program.id}`} className="hover:text-[var(--navy)] hover:underline">{program.title}</Link>
+                <Link href={`/trainings/${program.id}`} className="inline-block py-1 hover:text-[var(--navy)] hover:underline">{program.title}</Link>
               </h2>
               {program.provider_name && (
                 <p className="mt-1 text-xs text-slate-500">
                   {program.provider_id ? (
-                    <Link href={`/trainers/${program.provider_id}`} className="hover:text-[var(--navy)] hover:underline">
+                    <Link href={`/trainers/${program.provider_id}`} className="inline-block py-2 hover:text-[var(--navy)] hover:underline">
                       {t("byProvider", { provider: program.provider_name })}
                     </Link>
                   ) : t("byProvider", { provider: program.provider_name })}

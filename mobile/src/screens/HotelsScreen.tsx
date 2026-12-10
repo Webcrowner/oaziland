@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
-import { View, Text, FlatList, StyleSheet, ActivityIndicator, TouchableOpacity, Image } from "react-native";
+import { View, Text, FlatList, StyleSheet, ActivityIndicator, TouchableOpacity } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { searchHotels, Hotel } from "../lib/api";
+import StayCover from "../components/StayCover";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { useI18n } from "../i18n";
 import { cheapestRate } from "../lib/roomBooking";
@@ -49,16 +50,9 @@ export default function HotelsScreen() {
       ListEmptyComponent={<Text style={styles.empty}>No verified hotels are listed yet.</Text>}
       renderItem={({ item }) => {
         const from = cheapestRate(item.room_types);
-        const photo = item.photos?.find((p) => p.media_type === "PHOTO");
         return (
           <TouchableOpacity style={styles.card} onPress={() => navigation.navigate("PlaceRooms", { endpoint: "hotels", placeId: item.id })}>
-            {photo ? (
-              <Image source={{ uri: photo.url }} style={styles.cardImage} />
-            ) : (
-              <View style={styles.imagePlaceholder}>
-                <Text style={styles.imagePlaceholderText}>No photo yet</Text>
-              </View>
-            )}
+            <StayCover media={item.photos} />
             <View style={styles.cardBody}>
               {item.name ? <Text style={styles.hotelName}>{item.name}</Text> : null}
               <Text style={styles.location}>{item.quarter_name}</Text>

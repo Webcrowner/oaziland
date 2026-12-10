@@ -61,6 +61,7 @@ def reviews_payload(program, viewer) -> dict:
     reviews = program.reviews.select_related("enrollment__student").order_by("-updated_at")
     mine = next((r for r in reviews if viewer and viewer.is_authenticated and r.enrollment.student_id == viewer.pk), None)
     reason = why_cannot_review(program, viewer)
+    from .course_services import is_platform_admin
     return {
         **rating_summary(program),
         "distribution": {str(s): reviews.filter(score=s).count() for s in range(5, 0, -1)},
@@ -68,6 +69,7 @@ def reviews_payload(program, viewer) -> dict:
         "my_review": _review_json(mine, viewer) if mine else None,
         "can_review": reason is None,
         "cannot_review_reason": reason or "",
+        "can_moderate": is_platform_admin(viewer),
     }
 
 
@@ -119,4 +121,16 @@ def delete_review(program, user) -> bool:
     if enrollment is None:
         return False
     deleted, _ = CourseReview.objects.filter(enrollment=enrollment).delete()
+    return bool(deleted)
+
+
+def remove_review_as_admin(program, review_id) -> bool:
+    """Takes down any learner's review of program (abuse, spam). Only platform admins may do this: the course's own
+    staff would otherwise be able to hide the reviews that criticise them."""
+    from django.core.exceptions import ValidationError
+    from .models import CourseReview
+    try:
+        deleted, _ = CourseReview.objects.filter(program=program, pk=review_id).delete()
+    except (ValidationError, ValueError):
+        return False
     return bool(deleted)

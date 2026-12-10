@@ -23,7 +23,7 @@ from django.core import signing
 logger = logging.getLogger(__name__)
 
 # Bump when the look of the watermark changes, so cached copies are regenerated.
-WATERMARK_VERSION = "1"
+WATERMARK_VERSION = "2"
 CACHE_MAX_AGE_SECONDS = 7 * 24 * 3600
 TOKEN_SALT = "social.video-download"
 TOKEN_MAX_AGE_SECONDS = 10 * 60
@@ -119,9 +119,24 @@ def _font(size: int, bold: bool):
     return ImageFont.load_default(size)
 
 
+def _brand_logo():
+    from PIL import Image
+
+    for candidate in (
+        Path(__file__).resolve().parent / "assets" / "logo.png",
+        Path(settings.BASE_DIR).parent / "web" / "public" / "logo.png",
+    ):
+        if candidate.is_file():
+            try:
+                return Image.open(candidate).convert("RGBA")
+            except OSError:
+                continue
+    return None
+
+
 def build_watermark(path: Path, *, width: int, height: int, username: str, name: str) -> None:
-    """A transparent frame-sized PNG: a caption box at the bottom left (brand, the creator's @name, the site) and a
-    smaller brand mark at the top right."""
+    """A transparent frame-sized PNG: TikTok-style bottom-left pill with the Oaziland logo, brand, @username, and
+    site URL, plus a compact logo + brand mark at the top right."""
     from PIL import Image, ImageDraw
 
     unit = max(14, round(min(width, height) * 0.036))
@@ -130,24 +145,46 @@ def build_watermark(path: Path, *, width: int, height: int, username: str, name:
 
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    lines = [(BRAND, _font(round(unit * 1.3), True), 255), (creator, _font(unit, True), 240), (host, _font(round(unit * 0.8), False), 200)]
+    logo = _brand_logo()
+
+    lines = [(BRAND, _font(round(unit * 1.25), True), 255), (creator, _font(unit, True), 245), (host, _font(round(unit * 0.78), False), 205)]
     pad = round(unit * 0.7)
     gap = round(unit * 0.25)
     sizes = [draw.textbbox((0, 0), text, font=font)[2:] for text, font, _ in lines]
-    box_w = min(width - 2 * pad, max(w for w, _ in sizes) + 2 * pad)
-    box_h = sum(h for _, h in sizes) + gap * (len(lines) - 1) + 2 * pad
+    text_w = max(w for w, _ in sizes)
+    text_h = sum(h for _, h in sizes) + gap * (len(lines) - 1)
+
+    logo_size = round(unit * 2.6) if logo is not None else 0
+    logo_gap = round(unit * 0.65) if logo is not None else 0
+    box_w = min(width - 2 * pad, text_w + logo_size + logo_gap + 2 * pad)
+    box_h = max(text_h, logo_size) + 2 * pad
     left, top = pad, height - box_h - pad * 2
-    draw.rounded_rectangle((left, top, left + box_w, top + box_h), radius=pad, fill=(0, 0, 0, 120))
-    y = top + pad
+    draw.rounded_rectangle((left, top, left + box_w, top + box_h), radius=pad, fill=(10, 15, 30, 145))
+
+    if logo is not None:
+        badge_logo = logo.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+        image.alpha_composite(badge_logo, (left + pad, top + (box_h - logo_size) // 2))
+
+    y = top + (box_h - text_h) // 2
+    text_x = left + pad + logo_size + logo_gap
     for (text, font, alpha), (_, h) in zip(lines, sizes):
-        draw.text((left + pad, y), text, font=font, fill=(255, 255, 255, alpha))
+        draw.text((text_x, y), text, font=font, fill=(255, 255, 255, alpha))
         y += h + gap
 
-    mark_font = _font(round(unit * 1.2), True)
-    mark_w = draw.textbbox((0, 0), BRAND, font=mark_font)[2]
-    mx, my = width - mark_w - pad * 2, pad * 2
-    draw.text((mx + 2, my + 2), BRAND, font=mark_font, fill=(0, 0, 0, 110))
-    draw.text((mx, my), BRAND, font=mark_font, fill=(255, 255, 255, 190))
+    mark_font = _font(round(unit * 1.15), True)
+    mark_w, mark_h = draw.textbbox((0, 0), BRAND, font=mark_font)[2:]
+    top_logo_size = round(unit * 1.55) if logo is not None else 0
+    top_gap = round(unit * 0.35) if logo is not None else 0
+    total_top_w = top_logo_size + top_gap + mark_w
+    mx = width - total_top_w - pad * 2
+    my = pad * 2
+    if logo is not None:
+        top_logo = logo.resize((top_logo_size, top_logo_size), Image.Resampling.LANCZOS)
+        top_logo.putalpha(top_logo.getchannel("A").point(lambda a: round(a * 0.85)))
+        image.alpha_composite(top_logo, (mx, my + max(0, (mark_h - top_logo_size) // 2)))
+    tx = mx + top_logo_size + top_gap
+    draw.text((tx + 2, my + 2), BRAND, font=mark_font, fill=(0, 0, 0, 120))
+    draw.text((tx, my), BRAND, font=mark_font, fill=(255, 255, 255, 210))
     image.save(path, "PNG")
 
 
@@ -177,8 +214,13 @@ def prepare_watermarked(post) -> Path:
         os.utime(target)
         return target
 
-    ffmpeg = ffmpeg_binary()
     source = _source_for(url)
+    try:
+        ffmpeg = ffmpeg_binary()
+    except DownloadUnavailable:
+        if settings.DEBUG and os.path.isfile(source):
+            return Path(source)
+        raise
     width, height = probe_dimensions(ffmpeg, source)
     width, height = width - width % 2, height - height % 2  # H.264 needs even sizes
 

@@ -66,7 +66,7 @@ export default function SellStorePage() {
     <main className="max-w-6xl mx-auto px-4 py-8">
       <PageHeader
         title={t("listAStore")} subtitle={t("storesSubtitle")}
-        action={<Link href="/marketplace/stores" className="text-sm font-semibold text-[var(--navy)] underline">{t("cancel")}</Link>}
+        action={<Link href="/marketplace/stores" className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--navy)] underline">{t("cancel")}</Link>}
       />
 
       <SellGateNotice gate={gate} />

@@ -88,7 +88,7 @@ export default function SellPage() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-6 md:py-10">
-      <Link href="/marketplace" className="mb-4 inline-block text-sm font-semibold text-slate-500 hover:text-[var(--navy)]">← {t("back")}</Link>
+      <Link href="/marketplace" className="mb-2 inline-flex min-h-11 items-center text-sm font-semibold text-slate-500 hover:text-[var(--navy)]">← {t("back")}</Link>
       <h1 className="mb-1 font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight text-[var(--navy)] md:text-3xl">{t("title")}</h1>
       <p className="mb-6 text-sm text-slate-500 md:text-base">{t("subtitle")}</p>
 

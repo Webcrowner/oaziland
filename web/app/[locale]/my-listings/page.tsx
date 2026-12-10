@@ -9,6 +9,7 @@ import DashboardLayout from "@/components/DashboardLayout";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
 import Panel from "@/components/ui/Panel";
+import { mediaSummary } from "@/lib/media";
 import { IconMapPin, IconClock, IconAlertCircle, IconBuilding } from "@/components/Icons";
 
 const STATUS_TABS = ["", "PUBLISHED", "PENDING_REVIEW", "UNDER_OFFER", "CLOSED", "REJECTED", "EXPIRED"] as const;
@@ -141,18 +142,27 @@ export default function MyListingsPage() {
       ) : (
         <div className="flex flex-col gap-3">
           {listings.map((l) => {
-            const photo = l.photos?.find((p) => p.media_type === "PHOTO");
+            const { photoUrl, videoUrl, videoCount } = mediaSummary(l.photos);
+            const photo = photoUrl ? { url: photoUrl } : null;
+            const video = videoUrl ? { url: videoUrl } : null;
             const busy = busyId === l.id;
             const closeLabel = l.listing_type === "SALE" ? t("markSold") : t("markRented");
             const expires = l.expires_at ? new Date(l.expires_at).toLocaleDateString() : null;
             return (
               <div key={l.id} className="bg-white border border-slate-200/90 rounded-3xl p-3 sm:p-4 flex flex-col sm:flex-row gap-4 shadow-sm transition-shadow hover:shadow-md">
-                <div className="w-full sm:w-44 h-36 sm:h-auto sm:min-h-32 shrink-0 rounded-2xl overflow-hidden bg-slate-100">
+                <div className="relative w-full sm:w-44 h-36 sm:h-auto sm:min-h-32 shrink-0 rounded-2xl overflow-hidden bg-slate-100">
                   {photo ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={photo.url} alt="" className="w-full h-full object-cover" />
+                  ) : video ? (
+                    <video src={`${video.url}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} className="w-full h-full object-cover bg-slate-800" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-slate-300"><IconBuilding size={32} /></div>
+                  )}
+                  {videoCount > 0 && (
+                    <span className="absolute bottom-2 right-2 rounded-md bg-slate-900/80 px-2 py-0.5 text-[11px] font-bold text-white pointer-events-none">
+                      ▶ {t("videoCount", { count: videoCount })}
+                    </span>
                   )}
                 </div>
 

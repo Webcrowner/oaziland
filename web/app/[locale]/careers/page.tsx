@@ -276,7 +276,7 @@ export default async function CareersPage({ searchParams }: { searchParams: Prom
               <Link
                 href={buildHref({ role: "" })}
                 aria-current={!filters.roleCategory ? "page" : undefined}
-                className={`shrink-0 rounded-full border px-3.5 py-1 text-xs font-bold transition-colors ${
+                className={`shrink-0 rounded-full border px-3.5 py-2.5 text-xs font-bold transition-colors sm:py-1.5 ${
                   !filters.roleCategory
                     ? "border-emerald-800 bg-emerald-800 text-white"
                     : "border-slate-300 bg-white text-slate-700 hover:border-slate-500 hover:bg-slate-50"
@@ -291,7 +291,7 @@ export default async function CareersPage({ searchParams }: { searchParams: Prom
                     key={role}
                     href={buildHref({ role: active ? "" : role })}
                     aria-current={active ? "page" : undefined}
-                    className={`shrink-0 rounded-full border px-3.5 py-1 text-xs font-bold transition-colors ${
+                    className={`shrink-0 rounded-full border px-3.5 py-2.5 text-xs font-bold transition-colors sm:py-1.5 ${
                       active
                         ? "border-emerald-800 bg-emerald-800 text-white"
                         : "border-slate-300 bg-white text-slate-700 hover:border-slate-500 hover:bg-slate-50"
@@ -337,7 +337,7 @@ export default async function CareersPage({ searchParams }: { searchParams: Prom
               <Link
                 href={buildHref({ page: page - 1 })}
                 rel="prev"
-                className="rounded-full border border-slate-300 px-4 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="rounded-full border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
                 ← {t("previousPage")}
               </Link>
@@ -351,7 +351,7 @@ export default async function CareersPage({ searchParams }: { searchParams: Prom
               <Link
                 href={buildHref({ page: page + 1 })}
                 rel="next"
-                className="rounded-full border border-slate-300 px-4 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="rounded-full border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
                 {t("nextPage")} →
               </Link>

@@ -51,8 +51,10 @@ def translation_available() -> bool:
 
 def public_features() -> dict:
     """What the apps may offer right now. sms/email say whether people may pick that channel (for two-factor codes)."""
+    from engagement.suggestions import is_enabled as suggestion_box_open
     return {
         "chat_translation": translation_available(),
         "sms": channel_enabled("SMS"),
         "email": channel_enabled("EMAIL"),
+        "suggestion_box": suggestion_box_open(),
     }

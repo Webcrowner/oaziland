@@ -77,7 +77,7 @@ export default async function AgentsDirectoryPage({ searchParams }: { searchPara
             {AGENT_LANGUAGES.map((code) => <option key={code} value={code}>{t(`language_${code}`)}</option>)}
           </select>
         </label>
-        <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 lg:pb-2">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700 lg:min-h-0 lg:pb-2">
           <input type="checkbox" name="verified" value="1" defaultChecked={filters.verified} className="h-4 w-4 accent-amber-500" />
           {t("verifiedOnly")}
         </label>
@@ -107,7 +107,7 @@ export default async function AgentsDirectoryPage({ searchParams }: { searchPara
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <Link href={`/agents/${agent.user_id}`} className="text-lg font-black tracking-tight text-slate-900 hover:text-amber-700">
+                  <Link href={`/agents/${agent.user_id}`} className="inline-block py-2 text-lg font-black tracking-tight text-slate-900 hover:text-amber-700 sm:py-0">
                     {agent.full_name}
                   </Link>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
@@ -156,7 +156,7 @@ export default async function AgentsDirectoryPage({ searchParams }: { searchPara
                     ))}
                   </ul>
                 )}
-                <Link href={`/agents/${agent.user_id}#listings`} className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-amber-700 hover:text-amber-800">
+                <Link href={`/agents/${agent.user_id}#listings`} className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-amber-700 hover:text-amber-800 sm:mt-3 sm:min-h-0">
                   {agent.active_listing_count > agent.listing_preview.length ? t("seeAllListings", { count: agent.active_listing_count }) : t("viewProfile")}
                   <IconChevronRight size={15} />
                 </Link>

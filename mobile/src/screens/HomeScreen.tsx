@@ -2,8 +2,9 @@ import { useState, useEffect } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
-import { listQuarters, Quarter } from "../lib/api";
+import { listQuarters, getPublicFeatures, Quarter } from "../lib/api";
 import LanguageToggle from "../components/LanguageToggle";
+import { useI18n } from "../i18n";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Home">;
 
@@ -18,7 +19,12 @@ export default function HomeScreen({ navigation }: Props) {
   const [selectedQuarter, setSelectedQuarter] = useState<string | undefined>();
   const [listingType, setListingType] = useState<"RENT" | "SALE">("RENT");
   const [loading, setLoading] = useState(true);
+  const [suggestionBoxOpen, setSuggestionBoxOpen] = useState(false);
+  const { t } = useI18n();
 
+  useEffect(() => {
+    getPublicFeatures().then((features) => setSuggestionBoxOpen(features.suggestion_box));
+  }, []);
   useEffect(() => {
     listQuarters()
       .then(setQuarters)
@@ -116,6 +122,7 @@ export default function HomeScreen({ navigation }: Props) {
           { label: "Technician Dashboard", screen: "TechnicianDashboard" as const },
           { label: "About", screen: "About" as const },
           { label: "Contact", screen: "Contact" as const },
+          ...(suggestionBoxOpen ? [{ label: t("suggestions.homeLink"), screen: "SuggestionBox" as const }] : []),
           { label: "How It Works", screen: "HowItWorks" as const },
           { label: "Admin Console", screen: "AdminConsole" as const },
         ]).map((category) => (

@@ -5,6 +5,8 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { createEventBooking, searchVenues, type Venue, type VenueSpaceSummary } from "../lib/api";
 import { localNowString, validateVenueBooking } from "../lib/venueBookings";
+import StayCover from "../components/StayCover";
+import MediaGalleryModal from "../components/MediaGalleryModal";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { useI18n } from "../i18n";
 
@@ -14,6 +16,7 @@ export default function EventsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [venues, setVenues] = useState<Venue[]>([]);
   const [loading, setLoading] = useState(true);
+  const [viewing, setViewing] = useState<Venue | null>(null);
   const [booking, setBooking] = useState<VenueSpaceSummary | null>(null);
   const [eventType, setEventType] = useState("");
   const [date, setDate] = useState("");
@@ -100,9 +103,12 @@ export default function EventsScreen() {
             : null;
           return (
             <View style={styles.card}>
-              <View style={styles.imagePlaceholder}>
-                <Text style={styles.imagePlaceholderText}>No photo yet</Text>
-              </View>
+              <TouchableOpacity
+                disabled={(item.photos?.length ?? 0) === 0} onPress={() => setViewing(item)}
+                accessibilityRole="button" accessibilityLabel={t("gallery.openMedia")}
+              >
+                <StayCover media={item.photos} />
+              </TouchableOpacity>
               <View style={styles.cardBody}>
                 <Text style={styles.location}>{item.quarter_name}</Text>
                 <Text style={styles.spaceCount}>{item.spaces.length} space{item.spaces.length === 1 ? "" : "s"} available</Text>
@@ -125,6 +131,10 @@ export default function EventsScreen() {
             </View>
           );
         }}
+      />
+
+      <MediaGalleryModal
+        visible={viewing !== null} title={viewing?.quarter_name ?? ""} media={viewing?.photos ?? []} onClose={() => setViewing(null)}
       />
 
       <Modal visible={booking !== null} animationType="slide" onRequestClose={() => setBooking(null)}>

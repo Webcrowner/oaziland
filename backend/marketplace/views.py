@@ -154,6 +154,8 @@ def parse_listing_filters(params) -> dict:
         filters["q"] = params["q"].strip()
     if params.get("on_sale") in ("1", "true"):
         filters["on_sale"] = True
+    if params.get("deal_type") in ("flash", "auction"):
+        filters["deal_type"] = params["deal_type"]
     if ordering == "ending_soon" and not filters.get("on_sale"):
         raise ValidationError({"ordering": "Sorting by ending soon needs on_sale=1."})
     _parse_car_filters(params, filters)
@@ -1688,3 +1690,109 @@ class MarketplaceBoostOptionsView(APIView):
     def get(self, request):
         from .boosts import boost_options
         return Response({"options": boost_options()})
+
+
+class MarketplaceAuctionViewSet(viewsets.ReadOnlyModelViewSet):
+    """Timed auctions on marketplace listings: browse live auctions, place atomic bids, and inspect bid history."""
+    permission_classes = [permissions.AllowAny]
+
+    def get_queryset(self):
+        from .models import MarketplaceAuction
+        return MarketplaceAuction.objects.select_related("listing", "highest_bidder").order_by("ends_at")
+
+    def get_serializer_class(self):
+        from .serializers import MarketplaceAuctionSerializer
+        return MarketplaceAuctionSerializer
+
+    def get_permissions(self):
+        if self.action in ("create", "bid", "cancel", "checkout"):
+            return [permissions.IsAuthenticated()]
+        return [permissions.AllowAny()]
+
+    @extend_schema(request=dict, responses={201: dict, 400: dict})
+    def create(self, request):
+        from django.shortcuts import get_object_or_404
+        from .models import MarketplaceListingBase
+        from .serializers import CreateAuctionSerializer
+        from .auctions import AuctionError, create_auction
+
+        data = CreateAuctionSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        listing = get_object_or_404(MarketplaceListingBase, id=data.validated_data["listing_id"])
+        try:
+            auction = create_auction(
+                listing=listing,
+                seller=request.user,
+                starting_bid_xaf=data.validated_data["starting_bid_xaf"],
+                reserve_price_xaf=data.validated_data.get("reserve_price_xaf"),
+                min_increment_xaf=data.validated_data["min_increment_xaf"],
+                starts_at=data.validated_data.get("starts_at"),
+                ends_at=data.validated_data["ends_at"],
+                anti_snipe_seconds=data.validated_data["anti_snipe_seconds"],
+            )
+        except AuctionError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(auction).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=dict, responses={200: dict, 400: dict})
+    @action(detail=True, methods=["post"])
+    def bid(self, request, pk=None):
+        from .serializers import PlaceBidSerializer, MarketplaceBidSerializer
+        from .auctions import AuctionError, place_bid
+
+        data = PlaceBidSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            auction, bid = place_bid(
+                auction_id=pk,
+                bidder=request.user,
+                amount_xaf=data.validated_data["amount_xaf"],
+            )
+        except AuctionError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({
+            "auction": self.get_serializer(auction).data,
+            "bid": MarketplaceBidSerializer(bid, context={"request": request}).data,
+        })
+
+    @extend_schema(responses={200: dict})
+    @action(detail=True, methods=["get"])
+    def bids(self, request, pk=None):
+        from .serializers import MarketplaceBidSerializer
+        auction = self.get_object()
+        qs = auction.bids.select_related("bidder").order_by("-amount_xaf", "-created_at")[:30]
+        return Response({"results": MarketplaceBidSerializer(qs, many=True, context={"request": request}).data})
+
+    @extend_schema(request=None, responses={200: dict, 400: dict})
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        from .auctions import AuctionError, cancel_auction
+        auction = self.get_object()
+        try:
+            cancel_auction(auction=auction, seller=request.user)
+        except AuctionError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(auction).data)
+
+    @extend_schema(request=dict, responses={201: dict, 400: dict})
+    @action(detail=True, methods=["post"])
+    def checkout(self, request, pk=None):
+        from transactions.locks import get_booking_lock_client
+        from payments.gateways import get_active_gateway
+        from .serializers import MarketplaceOrderSerializer
+        from .auctions import AuctionError, checkout_auction
+
+        phone_number = str(request.data.get("phone_number") or "")
+        delivery = request.data.get("delivery")
+        try:
+            order = checkout_auction(
+                auction_id=pk,
+                buyer=request.user,
+                lock_client=get_booking_lock_client(),
+                payment_gateway=get_active_gateway(),
+                phone_number=phone_number,
+                delivery=delivery if isinstance(delivery, dict) else None,
+            )
+        except AuctionError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(MarketplaceOrderSerializer(order).data, status=status.HTTP_201_CREATED)

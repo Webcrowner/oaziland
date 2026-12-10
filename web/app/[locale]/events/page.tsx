@@ -10,6 +10,7 @@ import QuarterOptions from "@/components/QuarterOptions";
 import MissingAreaRequest from "@/components/MissingAreaRequest";
 import PageHeader from "@/components/ui/PageHeader";
 import AssetCard from "@/components/AssetCard";
+import { mediaSummary } from "@/lib/media";
 import Button from "@/components/ui/Button";
 import MediaUploader from "@/components/MediaUploader";
 import LocationCapture, { EMPTY_GPS, type GpsValue } from "@/components/LocationCapture";
@@ -388,12 +389,15 @@ export default function EventsPage() {
                     Number(s.base_price_per_hour_xaf) < Number(min.base_price_per_hour_xaf) ? s : min
                   )
                 : null;
-              const photo = venue.photos?.find((p) => p.media_type === "PHOTO");
+              const media = mediaSummary(venue.photos);
               return (
                 <AssetCard
                   key={venue.id}
                   href={`/events/${venue.id}`}
-                  photoUrl={photo?.url}
+                  photoUrl={media.photoUrl}
+                  videoUrl={media.videoUrl}
+                  photoCount={media.photoCount}
+                  videoCount={media.videoCount}
                   listerRole={venue.lister_role}
                   listerRating={venue.lister_average_rating}
                   listerRatingCount={venue.lister_rating_count}
@@ -441,7 +445,7 @@ export default function EventsPage() {
                       recipientId={venue.owner}
                       recipientName={venue.owner_name || "Venue Host"}
                       label="Message Venue Host"
-                      className="w-full inline-flex items-center justify-center gap-1.5 bg-slate-900 text-amber-300 font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-slate-800 transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-1.5 bg-slate-900 text-amber-300 font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg text-xs hover:bg-slate-800 transition-colors"
                     />
                   )}
                 </AssetCard>

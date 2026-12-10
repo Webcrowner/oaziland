@@ -307,3 +307,45 @@ class Faq(models.Model):
 
     def __str__(self):
         return self.question_en
+
+
+class SuggestionBoxSettings(models.Model):
+    """The admin's control of the suggestion box: on or off, and the wording people see above the form. A single row
+    (id=1). Blank text falls back to the built-in wording (see engagement.suggestions), and a blank French text falls
+    back to the English one."""
+    is_enabled = models.BooleanField(default=True)
+    title_en = models.CharField(max_length=200, blank=True)
+    title_fr = models.CharField(max_length=200, blank=True)
+    message_en = models.TextField(blank=True, max_length=1500)
+    message_fr = models.TextField(blank=True, max_length=1500)
+    thank_you_en = models.CharField(max_length=300, blank=True)
+    thank_you_fr = models.CharField(max_length=300, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        db_table = "suggestion_box_settings"
+
+    @classmethod
+    def get_settings(cls):
+        obj, _ = cls.objects.get_or_create(id=1)
+        return obj
+
+
+class SuggestionCategory(models.TextChoices):
+    IDEA = "IDEA", "Idea or improvement"
+    PROBLEM = "PROBLEM", "Something not working"
+    OTHER = "OTHER", "Other"
+
+
+class Suggestion(models.Model):
+    """One idea, improvement or problem sent by a signed-in user through the suggestion box."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="suggestions")
+    category = models.CharField(max_length=10, choices=SuggestionCategory.choices, default=SuggestionCategory.IDEA)
+    text = models.TextField(max_length=2000)
+    resolved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "suggestions"

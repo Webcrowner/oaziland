@@ -126,11 +126,17 @@ export default function MarketplaceOfferPanel({
 
   const value = Number(amount);
   const valid = Number.isInteger(value) && value >= minOffer && value < askingXaf;
+  const showInvalid = amount.trim() !== "" && !valid;
 
   return (
     <form
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
+        if (!valid) {
+          setError(t("amountHint", { min: money(minOffer) }));
+          return;
+        }
         act((token) => makeMarketplaceOffer(category, listingId, value, message.trim(), token), (next) => { apply(next); setOpen(false); setAmount(""); setMessage(""); });
       }}
       className="mb-3 flex flex-col gap-2 rounded-lg border border-slate-200 p-3"
@@ -138,19 +144,19 @@ export default function MarketplaceOfferPanel({
       <p className="text-sm font-semibold text-[var(--navy)]">{t("formTitle", { price: money(askingXaf) })}</p>
       <input
         type="number" inputMode="numeric" min={minOffer} max={askingXaf - 1} step={1} required
-        value={amount} onChange={(e) => setAmount(e.target.value)}
+        value={amount} onChange={(e) => { setAmount(e.target.value); if (error) setError(""); }}
         placeholder={t("amountPlaceholder")} aria-label={t("amountPlaceholder")}
-        className="border rounded-lg px-3 py-2 text-sm"
+        className={`border rounded-lg px-3 py-2 text-sm ${showInvalid ? "border-red-400 bg-red-50/40" : ""}`}
       />
-      <p className="text-xs text-gray-500">{t("amountHint", { min: money(minOffer) })}</p>
+      <p className={`text-xs ${showInvalid ? "font-medium text-red-700" : "text-gray-500"}`}>{t("amountHint", { min: money(minOffer) })}</p>
       <input
         maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)}
         placeholder={t("messagePlaceholder")} aria-label={t("messagePlaceholder")}
         className="border rounded-lg px-3 py-2 text-sm"
       />
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={busy || !valid} className="rounded-lg bg-[var(--navy)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 cursor-pointer">
+        <button type="submit" disabled={busy} className="rounded-lg bg-[var(--navy)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 cursor-pointer">
           {busy ? t("sending") : t("send")}
         </button>
         <button type="button" onClick={() => { setOpen(false); setError(""); }} className="text-sm font-semibold text-slate-500 cursor-pointer">{t("cancel")}</button>

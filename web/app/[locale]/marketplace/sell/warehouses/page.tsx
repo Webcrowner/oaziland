@@ -61,7 +61,7 @@ export default function SellWarehousePage() {
     <main className="max-w-6xl mx-auto px-4 py-8">
       <PageHeader
         title={t("listAWarehouse")} subtitle={t("warehousesSubtitle")}
-        action={<Link href="/marketplace/warehouses" className="text-sm font-semibold text-[var(--navy)] underline">{t("cancel")}</Link>}
+        action={<Link href="/marketplace/warehouses" className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--navy)] underline">{t("cancel")}</Link>}
       />
 
       <SellGateNotice gate={gate} />

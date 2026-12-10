@@ -281,14 +281,27 @@ class TechnicianProfileSerializer(serializers.ModelSerializer):
     quarter_name = serializers.CharField(source="coverage_quarter.name", read_only=True, default=None)
     # The admin technician-verification queue needs to know WHO it's reviewing.
     user_name = serializers.CharField(source="user.full_name", read_only=True)
+    credential_urls = serializers.SerializerMethodField()
+    credentials = serializers.SerializerMethodField()
+
+    def get_credential_urls(self, profile) -> list:
+        """Links to the documents: short-lived signed links to the private files, after any older public links.
+        Only the technician and admins ever receive this serializer's output."""
+        from .credentials import make_link
+        return [*(profile.credential_urls or []), *(make_link(c) for c in profile.credential_files.all())]
+
+    def get_credentials(self, profile) -> list:
+        """The technician's private documents (so each can be removed): {id, url}."""
+        from .credentials import make_link
+        return [{"id": str(c.pk), "url": make_link(c)} for c in profile.credential_files.all()]
 
     class Meta:
         model = TechnicianProfile
         fields = [
             "id", "user_name", "specialties", "coverage_quarter", "quarter_name", "avg_rating", "is_verified",
-            "rejection_reason", "credential_urls", "portfolio_urls", "created_at",
+            "rejection_reason", "credential_urls", "credentials", "portfolio_urls", "created_at",
         ]
-        read_only_fields = ["avg_rating", "is_verified", "rejection_reason", "credential_urls", "portfolio_urls", "created_at"]
+        read_only_fields = ["avg_rating", "is_verified", "rejection_reason", "portfolio_urls", "created_at"]
 
 
 class TechnicianReviewReasonSerializer(serializers.Serializer):
@@ -296,8 +309,15 @@ class TechnicianReviewReasonSerializer(serializers.Serializer):
 
 
 class TechnicianDocumentsSerializer(serializers.Serializer):
-    credential_urls = serializers.ListField(child=serializers.URLField(max_length=500), max_length=10)
+    """Public portfolio photos. Credential documents are private and have their own upload endpoint."""
     portfolio_urls = serializers.ListField(child=serializers.URLField(max_length=500), max_length=20)
+
+    def validate_portfolio_urls(self, urls):
+        # Portfolio photos are shown publicly, so they must be files uploaded here.
+        from uploads.services import is_platform_media_url
+        if any(not is_platform_media_url(url) for url in urls):
+            raise serializers.ValidationError("Upload the files through Oaziland instead of linking to other sites.")
+        return urls
 
 
 class TechnicianRegistrationSerializer(serializers.Serializer):

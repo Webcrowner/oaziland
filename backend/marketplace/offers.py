@@ -73,6 +73,9 @@ def make_offer(*, listing, buyer, amount_xaf: Decimal, message: str = ""):
         raise OfferError("The seller isn't taking offers on this listing.")
     if listing.on_sale():
         raise OfferError("This item is on a flash sale: buy it at the sale price.")
+    auction = getattr(listing, "auction", None)
+    if auction is not None and auction.status in ("LIVE", "WON_UNPAID"):
+        raise OfferError("This item is currently in an auction: place a bid instead.")
     if hasattr(listing, "has_variants") and listing.has_variants():
         raise OfferError("Offers aren't available on items with options (size, colour...): buy the version you want.")
     from .shops import ensure_not_on_vacation, ShopOnVacationError

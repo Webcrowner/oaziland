@@ -56,7 +56,7 @@ def dispatcher(monkeypatch):
 def test_everything_is_on_by_default_but_translation_needs_a_connected_provider(monkeypatch):
     for name in ("TRANSLATION_PROVIDER", "GOOGLE_TRANSLATE_API_KEY", "AZURE_TRANSLATOR_KEY"):
         monkeypatch.delenv(name, raising=False)
-    assert _client().get("/api/features/").data == {"chat_translation": False, "sms": True, "email": True}
+    assert _client().get("/api/features/").data == {"chat_translation": False, "sms": True, "email": True, "suggestion_box": True}
 
     monkeypatch.setenv("TRANSLATION_PROVIDER", "SANDBOX")
     assert _client().get("/api/features/").data["chat_translation"] is True

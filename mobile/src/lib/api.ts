@@ -35,6 +35,7 @@ export interface Listing {
   lister_display_name: string;
   lister_agency_name: string | null;
   lister_id: string;
+  photos?: StayPhoto[];
 }
 
 export interface PaginatedResponse<T> {
@@ -299,7 +300,7 @@ export async function getMfaStatus(): Promise<{ mfa_enabled: boolean }> {
 }
 
 /** What the platform offers right now: admins can switch chat translation, SMS and email off. */
-export interface PublicFeatures { chat_translation: boolean; sms: boolean; email: boolean }
+export interface PublicFeatures { chat_translation: boolean; sms: boolean; email: boolean; suggestion_box: boolean }
 
 /** Errs on the side of hiding translation (the paid feature) when the server can't be reached. */
 export async function getPublicFeatures(): Promise<PublicFeatures> {
@@ -308,8 +309,31 @@ export async function getPublicFeatures(): Promise<PublicFeatures> {
     if (!res.ok) throw new Error("features");
     return await res.json();
   } catch {
-    return { chat_translation: false, sms: true, email: true };
+    return { chat_translation: false, sms: true, email: true, suggestion_box: false };
   }
+}
+
+export type SuggestionCategory = "IDEA" | "PROBLEM" | "OTHER";
+
+/** What users see: whether the suggestion box is open (an admin switches it) and its wording in their language. */
+export interface SuggestionBoxInfo { enabled: boolean; title: string; message: string; thank_you: string }
+
+export async function getSuggestionBox(lang: string): Promise<SuggestionBoxInfo> {
+  const res = await fetch(`${API_BASE_URL}/api/suggestion-box/?lang=${encodeURIComponent(lang)}`);
+  if (!res.ok) throw new Error("Could not load the suggestion box");
+  return res.json();
+}
+
+/** Sends a suggestion; resolves with the admin's thank-you text. Throws with the server's reason when refused. */
+export async function sendSuggestion(text: string, category: SuggestionCategory, lang: string): Promise<string> {
+  const res = await fetch(`${API_BASE_URL}/api/suggestion-box/?lang=${encodeURIComponent(lang)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await authHeaders()) },
+    body: JSON.stringify({ text, category }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.detail || (Object.values(data).flat()[0] as string) || "Could not send"), { status: res.status });
+  return data.detail;
 }
 
 export interface ChatTranslation {
@@ -477,6 +501,7 @@ export interface Venue {
   verified: boolean;
   quarter: string;
   quarter_name: string;
+  photos?: StayPhoto[];
   spaces: VenueSpaceSummary[];
 }
 
@@ -590,6 +615,7 @@ export interface StudentHostel {
   property_type: string;
   quarter: string;
   quarter_name: string;
+  photos?: StayPhoto[];
   units: HostelUnitSummary[];
 }
 
@@ -1418,6 +1444,35 @@ export async function listAdminDriverSos(): Promise<PaginatedResponse<AdminDrive
 
 export async function resolveAdminDriverSos(id: number) {
   return fetch(`${API_BASE_URL}/api/admin/driver-sos/${id}/resolve/`, { method: "POST", headers: await authHeaders() });
+}
+
+export interface AdminTechnician {
+  id: number;
+  user_name: string;
+  specialties: string[];
+  avg_rating: string | number;
+  is_verified: boolean;
+  rejection_reason: string;
+  credential_urls: string[];
+}
+
+export type AdminTechnicianStatus = "pending" | "verified" | "rejected";
+
+export async function listAdminTechnicians(status: AdminTechnicianStatus = "pending"): Promise<PaginatedResponse<AdminTechnician>> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/technicians/?status=${status}`, { headers: await authHeaders() });
+  if (!res.ok) throw new Error(`Technicians fetch failed: ${res.status}`);
+  return res.json();
+}
+
+export async function verifyAdminTechnician(id: number) {
+  return fetch(`${API_BASE_URL}/api/admin/technicians/${id}/verify/`, { method: "POST", headers: await authHeaders() });
+}
+
+/** Reject a pending application, or revoke a verified technician; the reason (3+ characters) is sent to them. */
+export async function reviewAdminTechnician(id: number, action: "reject" | "revoke", reason: string) {
+  return fetch(`${API_BASE_URL}/api/admin/technicians/${id}/${action}/`, {
+    method: "POST", headers: { "Content-Type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ reason }),
+  });
 }
 
 export async function listAdminContentReports(): Promise<PaginatedResponse<AdminContentReport>> {
@@ -3639,21 +3694,118 @@ export interface TrainingProgram {
   provider_name: string;
   price_xaf: string | null;
   issues_certification: boolean;
+  duration_hours?: number | null;
+  lesson_count?: number;
+  rating_average?: number | null;
+  rating_count?: number;
+  learner_count?: number;
 }
 
-export async function listTrainings(): Promise<PaginatedResponse<TrainingProgram>> {
-  const res = await fetch(`${API_BASE_URL}/api/trainings/`);
+export interface TrainingFilters { q?: string; free?: boolean }
+
+export async function listTrainings(filters: TrainingFilters = {}): Promise<PaginatedResponse<TrainingProgram>> {
+  const query = new URLSearchParams();
+  if (filters.q?.trim()) query.set("q", filters.q.trim());
+  if (filters.free) query.set("free", "true");
+  const res = await fetch(`${API_BASE_URL}/api/trainings/?${query.toString()}`);
   if (!res.ok) throw new Error(`Training fetch failed: ${res.status}`);
   return res.json();
 }
 
-export async function enrollInTraining(programId: string) {
-  const res = await fetch(`${API_BASE_URL}/api/trainings/${programId}/enroll/`, {
-    method: "POST",
-    headers: await authHeaders(),
-  });
-  return res;
+export type LessonKind = "TEXT" | "VIDEO" | "PDF" | "QUIZ" | "ASSIGNMENT";
+export type TrainingEnrollmentStatus = "PAYMENT_PENDING" | "ENROLLED" | "IN_PROGRESS" | "COMPLETED" | "DROPPED";
+export interface CourseProgress { total: number; done: number; percent: number }
+
+export interface TrainingEnrollmentItem {
+  id: string;
+  program: string;
+  program_detail?: TrainingProgram;
+  status: TrainingEnrollmentStatus;
+  progress?: CourseProgress;
+  /** The course fee's payment; status is PENDING or PAYMENT_PROCESSING while the learner has yet to approve it. */
+  payment?: { status: string; amount_xaf: string } | null;
+  certificate_code: string | null;
+  next_lesson?: { id: string; title: string; kind: LessonKind } | null;
 }
+
+export interface CourseOutlineQuestion {
+  id: string;
+  text: string;
+  kind: "CHOICE" | "SHORT_TEXT" | "NUMBER";
+  multiple: boolean;
+  choices: { id: string; text: string }[];
+}
+
+export interface CourseOutlineLesson {
+  id: string;
+  title: string;
+  kind: LessonKind;
+  content_text: string;
+  video_url: string;
+  video_file_url: string;
+  pdf_url: string;
+  completed: boolean;
+  submission?: { status: "SUBMITTED" | "APPROVED" | "CHANGES_REQUESTED"; feedback: string } | null;
+  pass_mark_percent?: number;
+  best_score_percent?: number | null;
+  attempts_left?: number;
+  retry_at?: string | null;
+  questions?: CourseOutlineQuestion[];
+}
+
+export interface CourseOutline {
+  program: { id: string; title: string };
+  status: TrainingEnrollmentStatus;
+  certificate_code: string | null;
+  progress: CourseProgress;
+  overdue_modules: number;
+  modules: { id: string; title: string; overdue: boolean; lessons: CourseOutlineLesson[] }[];
+}
+
+export interface QuizResult {
+  score_percent: number;
+  passed: boolean;
+  pass_mark_percent: number;
+  status: TrainingEnrollmentStatus;
+  progress: CourseProgress;
+  results: { question: string; correct: boolean }[];
+  attempts_left: number;
+  retry_at: string | null;
+}
+
+/** The learner endpoints; an error carries the server's reason (when it gave one) and the HTTP status. */
+async function learnerRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}/api${path}`, {
+    ...init,
+    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(await authHeaders()) },
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = data?.detail ?? (data && typeof data === "object" ? (Object.values(data).flat()[0] as string) : "");
+    throw Object.assign(new Error(typeof detail === "string" ? detail : ""), { status: res.status });
+  }
+  return data as T;
+}
+
+/** Free courses enroll at once; a paid one needs the Mobile Money number and waits as PAYMENT_PENDING until approved. */
+export const enrollInTraining = (programId: string, phoneNumber?: string) =>
+  learnerRequest<TrainingEnrollmentItem>(`/trainings/${programId}/enroll/`, {
+    method: "POST",
+    body: JSON.stringify(phoneNumber ? { phone_number: phoneNumber } : {}),
+  });
+
+export const getMyEnrollments = () => learnerRequest<PaginatedResponse<TrainingEnrollmentItem>>("/my-enrollments/");
+export const getCourseOutline = (enrollmentId: string) => learnerRequest<CourseOutline>(`/my-enrollments/${enrollmentId}/course/`);
+export const completeCourseLesson = (enrollmentId: string, lessonId: string) =>
+  learnerRequest<{ status: TrainingEnrollmentStatus; progress: CourseProgress }>(`/my-enrollments/${enrollmentId}/lessons/${lessonId}/complete/`, { method: "POST" });
+export const submitCourseQuiz = (enrollmentId: string, lessonId: string, answers: Record<string, string[]>) =>
+  learnerRequest<QuizResult>(`/my-enrollments/${enrollmentId}/quizzes/${lessonId}/submit/`, { method: "POST", body: JSON.stringify({ answers }) });
+export const dropTraining = (enrollmentId: string) =>
+  learnerRequest<TrainingEnrollmentItem>(`/my-enrollments/${enrollmentId}/drop/`, { method: "POST" });
+
+/** A learner's enrollment is waiting on the phone approval (not yet failed or expired). */
+export const isAwaitingPayment = (e: TrainingEnrollmentItem) =>
+  e.status === "PAYMENT_PENDING" && (e.payment?.status === "PENDING" || e.payment?.status === "PAYMENT_PROCESSING");
 
 // ---------------------------------------------------------------------------
 // Services — mobile parity with the web app's /services partner

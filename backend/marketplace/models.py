@@ -938,3 +938,67 @@ class RideIssueReport(models.Model):
                 fields=["ride", "reported_by"], condition=models.Q(status="OPEN"), name="one_open_ride_issue_per_reporter",
             ),
         ]
+
+
+class AuctionStatus(models.TextChoices):
+    SCHEDULED = "SCHEDULED", "Scheduled"
+    LIVE = "LIVE", "Live"
+    ENDED = "ENDED", "Ended without winning bid"
+    WON_UNPAID = "WON_UNPAID", "Won, awaiting payment"
+    SETTLED = "SETTLED", "Settled"
+    CANCELLED = "CANCELLED", "Cancelled"
+
+
+class MarketplaceAuction(models.Model):
+    """Timed auction attached to a marketplace listing. Buyers place competing bids; the highest bid above
+    any reserve price wins when `ends_at` passes and gets a payment window (`pay_by`)."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    listing = models.OneToOneField(MarketplaceListingBase, on_delete=models.CASCADE, related_name="auction")
+    starting_bid_xaf = models.DecimalField(max_digits=14, decimal_places=2)
+    reserve_price_xaf = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    min_increment_xaf = models.DecimalField(max_digits=14, decimal_places=2, default=500)
+    highest_bid_xaf = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    highest_bidder = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="leading_auctions",
+    )
+    bid_count = models.PositiveIntegerField(default=0)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    anti_snipe_seconds = models.PositiveIntegerField(default=60)
+    status = models.CharField(max_length=15, choices=AuctionStatus.choices, default=AuctionStatus.LIVE)
+    pay_by = models.DateTimeField(null=True, blank=True)
+    order = models.OneToOneField(
+        "MarketplaceOrder", on_delete=models.SET_NULL, null=True, blank=True, related_name="settled_auction",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "marketplace_auctions"
+        indexes = [
+            models.Index(fields=["status", "ends_at"], name="idx_mkt_auction_status_ends"),
+        ]
+
+    def is_live(self, now=None) -> bool:
+        now = now or timezone.now()
+        return self.status == AuctionStatus.LIVE and self.starts_at <= now < self.ends_at
+
+    def minimum_next_bid_xaf(self):
+        if self.highest_bid_xaf is None:
+            return self.starting_bid_xaf
+        return self.highest_bid_xaf + self.min_increment_xaf
+
+
+class MarketplaceBid(models.Model):
+    """Individual bid placed on a MarketplaceAuction."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    auction = models.ForeignKey(MarketplaceAuction, on_delete=models.CASCADE, related_name="bids")
+    bidder = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="marketplace_bids")
+    amount_xaf = models.DecimalField(max_digits=14, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "marketplace_bids"
+        ordering = ["-amount_xaf", "-created_at"]
+        indexes = [
+            models.Index(fields=["auction", "-amount_xaf", "created_at"], name="idx_mkt_bid_auction_amt"),
+        ]

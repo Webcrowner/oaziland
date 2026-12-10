@@ -3,6 +3,7 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { MtnIcon, OrangeIcon } from "@/components/PaymentIcons";
 import InstallAppButton from "@/components/InstallAppButton";
+import SuggestionBoxLink from "@/components/SuggestionBoxLink";
 import { IconShieldCheck, IconLock, IconPhoneCall } from "./Icons";
 
 /**
@@ -118,6 +119,7 @@ export default function Footer() {
             <li><Link href="/agencies" className="hover:text-white transition-colors">{t("agencies")}</Link></li>
             <li><Link href="/testimonials" className="hover:text-white transition-colors">{t("testimonials")}</Link></li>
             <li><Link href="/contact" className="hover:text-white transition-colors">{t("contact")}</Link></li>
+            <SuggestionBoxLink />
             <li><Link href="/faq" className="hover:text-white transition-colors">{t("faq")}</Link></li>
             <li><Link href="/referrals" className="hover:text-white transition-colors">{t("referrals")}</Link></li>
           </ul>

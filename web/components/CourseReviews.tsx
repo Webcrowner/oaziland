@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { deleteCourseReview, getCourseReviews, saveCourseReview, type CourseReviews as Reviews } from "@/lib/api";
+import { deleteCourseReview, getCourseReviews, removeCourseReview, saveCourseReview, type CourseReviews as Reviews } from "@/lib/api";
 import StarRating from "@/components/StarRating";
 
 /** Ratings summary, the learner's own review (write / edit / delete) and everyone else's reviews. */
@@ -59,6 +59,19 @@ export default function CourseReviews({ programId }: { programId: string }) {
     try {
       setData(await deleteCourseReview(programId, token));
       setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moderate(reviewId: string) {
+    const token = localStorage.getItem("access_token");
+    if (!token || !window.confirm(t("removeConfirm"))) return;
+    setBusy(true);
+    try {
+      setData(await removeCourseReview(programId, reviewId, token));
     } catch (err) {
       setError(err instanceof Error ? err.message : t("failed"));
     } finally {
@@ -158,6 +171,7 @@ export default function CourseReviews({ programId }: { programId: string }) {
         <p className="mb-6 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">{t("reasonNotStarted")}</p>
       ) : null}
 
+      {error && !editing && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
       <ul className="space-y-4">
         {others.map((review) => (
           <li key={review.id} className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -168,6 +182,9 @@ export default function CourseReviews({ programId }: { programId: string }) {
               <span className="font-semibold text-slate-900">{review.author_name}</span>
               {review.completed && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">✓ {t("completedBadge")}</span>}
               <span className="ml-auto text-xs text-slate-400">{formatDate(review.updated_at)}</span>
+              {data.can_moderate && (
+                <button onClick={() => void moderate(review.id)} disabled={busy} className="py-2 text-xs font-semibold text-red-600 underline">{t("remove")}</button>
+              )}
             </div>
             <StarRating value={review.score} />
             {review.text && <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-700">{review.text}</p>}

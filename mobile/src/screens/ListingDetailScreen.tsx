@@ -6,6 +6,7 @@ import type { RootStackParamList } from "../navigation/AppNavigator";
 import { getListing, Listing, contactListing, getMyFavorites, toggleFavoriteListing, getMyUserId } from "../lib/api";
 import { useI18n } from "../i18n";
 import RateAndReport from "../components/RateAndReport";
+import MediaGallery from "../components/MediaGallery";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ListingDetail">;
 
@@ -138,9 +139,15 @@ export default function ListingDetailScreen({ route, navigation }: Props) {
 
   return (
     <ScrollView style={styles.container}>
-      <View style={styles.imagePlaceholder}>
-        <Text style={styles.imagePlaceholderText}>No photo yet</Text>
-        <TouchableOpacity style={styles.favoriteButton} onPress={handleToggleFavorite}>
+      <View style={styles.gallery}>
+        {(listing.photos?.length ?? 0) > 0 ? (
+          <MediaGallery media={listing.photos ?? []} />
+        ) : (
+          <View style={styles.imagePlaceholder}>
+            <Text style={styles.imagePlaceholderText}>{t("gallery.noPhoto")}</Text>
+          </View>
+        )}
+        <TouchableOpacity style={styles.favoriteButton} onPress={handleToggleFavorite} accessibilityLabel="Save">
           <Text style={styles.favoriteButtonText}>{isFavorited ? "★" : "☆"}</Text>
         </TouchableOpacity>
       </View>
@@ -199,6 +206,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#fff" },
   centered: { flex: 1, justifyContent: "center", alignItems: "center" },
   imagePlaceholder: { height: 220, backgroundColor: "#E5E7EB", justifyContent: "center", alignItems: "center" },
+  gallery: { padding: 12, paddingBottom: 0 },
   imagePlaceholderText: { color: "#4B5563" },
   favoriteButton: { position: "absolute", top: 12, right: 12, width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.9)", justifyContent: "center", alignItems: "center" },
   favoriteButtonText: { fontSize: 18, color: "#C9A227" },

@@ -5,6 +5,7 @@ from .models import (
     WarehouseListing, StoreListing, BusinessListing, CarListing, GoodsListing, VehicleSpec, MarketplaceMedia, RideBooking, RideMessage, ListingCondition,
     RideCategory, TransportType, Vehicle, DriverProfile, AvailabilityStatus, MarketplaceOrder, RideEmergencyContact, LuggageSize, CarBlockedPeriod, MarketplaceOffer,
     RideCancelReason, RideReleaseReason, RideIssueReport, RideIssueCategory, RideIssueStatus, RideStatus, DriverSos,
+    MarketplaceAuction, MarketplaceBid,
 )
 
 MAX_LUGGAGE_PHOTOS = 3
@@ -31,6 +32,14 @@ class BaseMarketplaceListingSerializer(serializers.ModelSerializer):
     on_sale = serializers.SerializerMethodField()
     current_price_xaf = serializers.SerializerMethodField()
     seller_on_vacation = serializers.SerializerMethodField()
+    auction = serializers.SerializerMethodField()
+
+    def get_auction(self, obj):
+        try:
+            auction = obj.auction
+        except MarketplaceAuction.DoesNotExist:
+            return None
+        return MarketplaceAuctionSerializer(auction, context=self.context).data
 
     def get_on_sale(self, obj) -> bool:
         return obj.on_sale()
@@ -64,7 +73,7 @@ class BaseMarketplaceListingSerializer(serializers.ModelSerializer):
             "price_basis", "price_xaf", "security_deposit_xaf", "quarter", "quarter_name", "latitude", "longitude",
             "availability_status", "removed_by_moderation", "created_at", "media", "distance_km", "expires_at", "is_expired",
             "allow_offers", "is_boosted", "boosted_until", "sale_price_xaf", "sale_starts_at", "sale_ends_at", "on_sale",
-            "current_price_xaf", "seller_on_vacation",
+            "current_price_xaf", "seller_on_vacation", "auction",
         ]
         read_only_fields = ["lister_user", "lister_role", "availability_status", "removed_by_moderation", "created_at", "boosted_until"]
         extra_kwargs = {
@@ -1093,3 +1102,68 @@ class BoostListingSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1, max_value=30)
     pay_with = serializers.ChoiceField(choices=["WALLET", "MOMO"])
     phone_number = serializers.CharField(required=False, allow_blank=True, max_length=50, default="")
+
+
+class MarketplaceBidSerializer(serializers.ModelSerializer):
+    bidder_label = serializers.SerializerMethodField()
+    is_you = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MarketplaceBid
+        fields = ["id", "amount_xaf", "bidder_label", "is_you", "created_at"]
+        read_only_fields = fields
+
+    def get_bidder_label(self, obj) -> str:
+        name = (obj.bidder.full_name or obj.bidder.username or "Bidder").strip()
+        if len(name) <= 2:
+            return f"{name[0]}***"
+        return f"{name[0]}***{name[-1]}"
+
+    def get_is_you(self, obj) -> bool:
+        request = self.context.get("request")
+        return bool(request and request.user.is_authenticated and request.user.id == obj.bidder_id)
+
+
+class MarketplaceAuctionSerializer(serializers.ModelSerializer):
+    minimum_next_bid_xaf = serializers.SerializerMethodField()
+    is_live = serializers.SerializerMethodField()
+    is_leading = serializers.SerializerMethodField()
+    reserve_met = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MarketplaceAuction
+        fields = [
+            "id", "listing", "starting_bid_xaf", "min_increment_xaf", "highest_bid_xaf",
+            "minimum_next_bid_xaf", "bid_count", "starts_at", "ends_at", "anti_snipe_seconds",
+            "status", "is_live", "is_leading", "reserve_met", "pay_by", "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_minimum_next_bid_xaf(self, obj) -> str:
+        return str(obj.minimum_next_bid_xaf())
+
+    def get_is_live(self, obj) -> bool:
+        return obj.is_live()
+
+    def get_is_leading(self, obj) -> bool:
+        request = self.context.get("request")
+        return bool(request and request.user.is_authenticated and obj.highest_bidder_id == request.user.id)
+
+    def get_reserve_met(self, obj) -> bool:
+        if obj.reserve_price_xaf is None:
+            return True
+        return obj.highest_bid_xaf is not None and obj.highest_bid_xaf >= obj.reserve_price_xaf
+
+
+class CreateAuctionSerializer(serializers.Serializer):
+    listing_id = serializers.UUIDField()
+    starting_bid_xaf = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("1"))
+    reserve_price_xaf = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("1"), required=False, allow_null=True)
+    min_increment_xaf = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("1"), default=Decimal("500"))
+    starts_at = serializers.DateTimeField(required=False, allow_null=True)
+    ends_at = serializers.DateTimeField()
+    anti_snipe_seconds = serializers.IntegerField(min_value=0, max_value=600, default=60)
+
+
+class PlaceBidSerializer(serializers.Serializer):
+    amount_xaf = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("1"))

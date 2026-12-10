@@ -6,6 +6,7 @@ import QuarterOptions from "@/components/QuarterOptions";
 import MissingAreaRequest from "@/components/MissingAreaRequest";
 import PageHeader from "@/components/ui/PageHeader";
 import AssetCard from "@/components/AssetCard";
+import { mediaSummary } from "@/lib/media";
 import Button from "@/components/ui/Button";
 import MediaUploader from "@/components/MediaUploader";
 import LocationCapture, { EMPTY_GPS, type GpsValue } from "@/components/LocationCapture";
@@ -411,12 +412,15 @@ export default function GuestHousesPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredGuestHouses.map((gh) => {
-              const photo = gh.photos?.find((p) => p.media_type === "PHOTO");
+              const media = mediaSummary(gh.photos);
               return (
                 <AssetCard
                   key={gh.id}
                   href={`/guest-houses/${gh.id}`}
-                  photoUrl={photo?.url}
+                  photoUrl={media.photoUrl}
+                  videoUrl={media.videoUrl}
+                  photoCount={media.photoCount}
+                  videoCount={media.videoCount}
                   listerRole={gh.lister_role}
                   listerRating={gh.lister_average_rating}
                   listerRatingCount={gh.lister_rating_count}
@@ -465,7 +469,7 @@ export default function GuestHousesPage() {
                         recipientId={gh.owner}
                         recipientName={gh.owner_name || "Guest House Host"}
                         label="Message Host"
-                        className="w-full inline-flex items-center justify-center gap-1.5 bg-slate-900 text-amber-300 font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-slate-800 transition-colors"
+                        className="w-full inline-flex items-center justify-center gap-1.5 bg-slate-900 text-amber-300 font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg text-xs hover:bg-slate-800 transition-colors"
                       />
                     </>
                   )}

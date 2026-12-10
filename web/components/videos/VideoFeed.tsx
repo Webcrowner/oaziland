@@ -324,7 +324,7 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
           <Link href="/" aria-label={t("backHome")} title={t("backHome")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/30 backdrop-blur-sm hover:bg-white/20">
             <IconChevronRight size={22} className="rotate-180" />
           </Link>
-          <nav role="tablist" aria-label={t("title")} className="flex min-w-0 flex-1 items-center justify-center gap-4 overflow-x-auto sm:gap-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <nav role="tablist" aria-label={t("title")} className="flex min-w-0 flex-1 items-center justify-start gap-4 overflow-x-auto sm:justify-center sm:gap-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {SCOPES.map((key) => {
               const selected = !filtered && scope === key;
               return (
@@ -364,7 +364,7 @@ export default function VideoFeed({ initialPostId }: { initialPostId?: string })
           {KINDS.map((key) => (
             <button
               key={key} type="button" aria-pressed={kind === key} onClick={() => setKind(key)}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold backdrop-blur-sm transition-colors ${kind === key ? "bg-white text-slate-900" : "bg-black/35 text-white hover:bg-white/20"}`}
+              className={`shrink-0 rounded-full px-3.5 py-2.5 text-xs font-bold backdrop-blur-sm transition-colors ${kind === key ? "bg-white text-slate-900" : "bg-black/35 text-white hover:bg-white/20"}`}
             >
               {t(`kind.${key}`)}
             </button>

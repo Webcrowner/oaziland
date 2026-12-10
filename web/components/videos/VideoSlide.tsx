@@ -302,7 +302,7 @@ export default function VideoSlide({
             {!post.is_mine && (
               <button
                 type="button" onClick={() => onFollow(post)} aria-label={post.is_following_author ? t("following") : t("follow")}
-                className={`absolute -bottom-2.5 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full text-white transition-colors ${post.is_following_author ? "bg-emerald-500" : "bg-rose-500"}`}
+                className={`absolute -bottom-2.5 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center before:absolute before:-inset-3 before:content-[''] justify-center rounded-full text-white transition-colors ${post.is_following_author ? "bg-emerald-500" : "bg-rose-500"}`}
               >
                 {post.is_following_author ? <CheckIcon size={11} /> : <PlusIcon size={11} />}
               </button>

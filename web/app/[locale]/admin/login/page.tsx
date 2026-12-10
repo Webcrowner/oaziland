@@ -174,7 +174,7 @@ export default function AdminLoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 text-slate-400 hover:text-slate-600 transition-colors p-1"
+                  className="absolute right-1 p-3 text-slate-400 hover:text-slate-600 transition-colors"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? <IconEyeOff size={16} /> : <IconEye size={16} />}
@@ -196,7 +196,7 @@ export default function AdminLoginPage() {
 
           <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col items-center gap-3 text-xs text-slate-500">
             <span>{t("restrictedNote")}</span>
-            <Link href="/" className="font-semibold text-amber-600 hover:text-amber-700">
+            <Link href="/" className="inline-block py-3 font-semibold text-amber-600 hover:text-amber-700">
               &larr; {t("backToSite")}
             </Link>
           </div>

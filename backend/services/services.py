@@ -150,7 +150,8 @@ def find_available_technicians(*, category: str, latitude, longitude, radius_km=
     from identity.models import TechnicianProfile
 
     # Filtered in Python: JSONField __contains isn't supported on every DB backend (e.g. SQLite).
-    candidates = [p for p in TechnicianProfile.objects.select_related("user") if category in (p.specialties or [])]
+    # Only admin-verified technicians: pending, rejected and revoked ones must never be offered to customers.
+    candidates = [p for p in TechnicianProfile.objects.filter(is_verified=True).select_related("user") if category in (p.specialties or [])]
 
     now = timezone.localtime()
     current_day = now.weekday()
@@ -1030,6 +1031,21 @@ def expire_stale_service_requests(*, max_age_hours: int = 48, now=None) -> list:
 
 class TechnicianReviewStateError(Exception):
     pass
+
+
+def notify_admins_of_technician_application(profile) -> None:
+    """Tells every admin a technician's documents are waiting for review (a new application or a resubmission)."""
+    from identity.models import AdminProfile
+    from notifications.services import notify
+
+    who = profile.user.full_name or profile.user.username
+    for admin_profile in AdminProfile.objects.select_related("user"):
+        notify(
+            recipient=admin_profile.user, notification_type="TECHNICIAN_APPLICATION", channel="IN_APP",
+            title="Technician application to review",
+            message=f"{who} submitted credential documents and is waiting for verification.",
+            related_reference=str(profile.id),
+        )
 
 
 def _notify_technician(profile, notification_type: str, title: str, message: str):

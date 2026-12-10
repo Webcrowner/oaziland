@@ -159,7 +159,7 @@ def test_only_the_requester_can_complete_and_pay():
 def test_finding_technicians_by_real_proximity_and_specialty(quarter):
     from services.models import TechnicianLocationPing
     technician = User.objects.create(username="svc_find_technician", phone="+237699888815")
-    profile = TechnicianProfile.objects.create(user=technician)
+    profile = TechnicianProfile.objects.create(user=technician, is_verified=True)
     set_technician_specialties(profile, [ServiceCategory.PLUMBING])
     TechnicianLocationPing.objects.create(technician=technician, latitude=Decimal("3.8480"), longitude=Decimal("11.5021"))
 
@@ -170,6 +170,14 @@ def test_finding_technicians_by_real_proximity_and_specialty(quarter):
     assert response.status_code == 200
     assert len(response.data) == 1
     assert response.data[0]["technician_id"] == str(technician.id)
+
+    # An unverified (or revoked) technician is never offered to customers.
+    profile.is_verified = False
+    profile.save(update_fields=["is_verified"])
+    again = APIClient().post("/api/technicians/find/", {
+        "category": ServiceCategory.PLUMBING, "latitude": "3.8480", "longitude": "11.5021", "radius_km": "10",
+    })
+    assert again.data == []
 
 
 @pytest.mark.django_db

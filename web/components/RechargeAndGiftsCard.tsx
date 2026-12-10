@@ -84,7 +84,7 @@ export default function RechargeAndGiftsCard({ onWalletChanged }: { onWalletChan
                 key={preset}
                 type="button"
                 onClick={() => setAmount(String(preset))}
-                className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="rounded-full border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer sm:py-1"
               >
                 {preset.toLocaleString()}
               </button>

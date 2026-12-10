@@ -8,6 +8,7 @@ import MissingAreaRequest from "@/components/MissingAreaRequest";
 import PageHeader from "@/components/ui/PageHeader";
 import Badge from "@/components/ui/Badge";
 import AssetCard from "@/components/AssetCard";
+import { mediaSummary } from "@/lib/media";
 import Button from "@/components/ui/Button";
 import MediaUploader from "@/components/MediaUploader";
 import MediaThumbs from "@/components/MediaThumbs";
@@ -363,16 +364,19 @@ export default function StudentHostelsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredHostels.map((hostel) => {
               const totalBeds = hostel.units.reduce((sum, u) => sum + (u.bed_capacity || 0), 0);
-              const photo = hostel.photos?.find((p) => p.media_type === "PHOTO") ?? null;
+              const media = mediaSummary(hostel.photos);
               const roomTypes = hostel.room_types ?? [];
               const freePlaces = roomTypes.reduce((sum, r) => sum + r.available_places, 0);
-              const coverUrl = photo?.url ?? roomTypes.find((r) => r.photos.length > 0)?.photos[0].url;
+              const coverUrl = media.photoUrl ?? roomTypes.find((r) => r.photos.length > 0)?.photos[0].url;
               const fromPrice = hostel.from_price ? new Intl.NumberFormat(locale).format(Number(hostel.from_price.price_xaf)) : undefined;
               return (
                 <AssetCard
                   key={hostel.id}
                   href={`/student-hostels/${hostel.id}`}
                   photoUrl={coverUrl}
+                  videoUrl={media.videoUrl}
+                  photoCount={media.photoCount}
+                  videoCount={media.videoCount}
                   listerRole={hostel.lister_role}
                   listerRating={hostel.lister_average_rating}
                   listerRatingCount={hostel.lister_rating_count}

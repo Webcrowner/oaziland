@@ -81,7 +81,7 @@ function MarketplaceOffersContent() {
     <AccountSidebarLayout activeHref="/marketplace/offers">
       <div className="flex items-center justify-between gap-3 mb-6">
         <h1 className="text-2xl font-black tracking-tight text-slate-900">{t("title")}</h1>
-        <Link href="/marketplace/orders" className="text-sm font-semibold text-[var(--navy)] underline">{t("orders")}</Link>
+        <Link href="/marketplace/orders" className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--navy)] underline">{t("orders")}</Link>
       </div>
 
       <div className="flex gap-2 mb-5">

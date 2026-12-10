@@ -17,6 +17,8 @@ import SimilarMarketplaceListings from "@/components/SimilarMarketplaceListings"
 import SellerTrustCard from "@/components/SellerTrustCard";
 import MarketplaceReviews from "@/components/MarketplaceReviews";
 import FlashSalePrice from "@/components/FlashSalePrice";
+import AuctionBidBox from "@/components/AuctionBidBox";
+import { loginHref } from "@/lib/authRedirect";
 
 const CATEGORIES: MarketplaceCategory[] = ["warehouses", "stores", "businesses", "cars", "goods"];
 const SHARE_TITLES: Record<MarketplaceCategory, string> = { warehouses: "warehouse", stores: "store", businesses: "business", cars: "car", goods: "item" };
@@ -199,7 +201,14 @@ export default async function MarketplaceDetailPage({
         assetId={listing.id}
         actionSlot={
           <div className="flex flex-col gap-3">
-            {isDailyCar && car ? (
+            {listing.auction && (
+              <AuctionBidBox
+                initialAuction={listing.auction}
+                ownerId={listing.lister_user}
+                loginPath={loginHref(`/marketplace/${cat}/${listing.id}`)}
+              />
+            )}
+            {listing.auction?.is_live ? null : isDailyCar && car ? (
               <CarRentalBox car={{
                 id: car.id, ownerId: car.lister_user, availability, driverOption: car.driver_option ?? "SELF_DRIVE",
                 deliveryAvailable: Boolean(car.delivery_available), minDriverAge: car.min_driver_age ?? null, minLicenceYears: car.min_licence_years ?? null, instantBook: car.instant_book ?? true,

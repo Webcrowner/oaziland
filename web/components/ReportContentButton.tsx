@@ -72,7 +72,7 @@ export default function ReportContentButton({ kind, id, ownerId, variant = "defa
           <button type="submit" disabled={busy} className="bg-[var(--clay)] text-white text-xs font-semibold px-3 py-1.5 rounded disabled:opacity-50 cursor-pointer">
             {busy ? t("sending") : t("submit")}
           </button>
-          <button type="button" onClick={() => setMode("idle")} className="text-xs text-gray-500 underline cursor-pointer">{t("cancel")}</button>
+          <button type="button" onClick={() => setMode("idle")} className="py-2.5 text-xs text-gray-500 underline cursor-pointer">{t("cancel")}</button>
         </div>
       </form>
     );
@@ -83,8 +83,8 @@ export default function ReportContentButton({ kind, id, ownerId, variant = "defa
         onClick={open}
         className={
           variant === "inline"
-            ? "text-[11px] text-gray-400 hover:text-[var(--clay)] hover:underline cursor-pointer shrink-0"
-            : "text-xs text-gray-400 underline hover:text-[var(--clay)] cursor-pointer self-start"
+            ? "py-2 text-[11px] text-gray-400 hover:text-[var(--clay)] hover:underline cursor-pointer shrink-0"
+            : "py-2.5 text-xs text-gray-400 underline hover:text-[var(--clay)] cursor-pointer self-start"
         }
       >
         {variant === "inline" ? t("reportShort") : t(`report_${kind}`)}

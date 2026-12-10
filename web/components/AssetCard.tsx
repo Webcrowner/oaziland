@@ -10,6 +10,10 @@ import { IconMapPin } from "./Icons";
 interface AssetCardProps {
   href: string;
   photoUrl?: string | null;
+  /** The place's first video, used as the cover when it has no photo, and counted in the media badge. */
+  videoUrl?: string | null;
+  photoCount?: number;
+  videoCount?: number;
   listerRole?: string;
   listerRating?: number | null;
   listerRatingCount?: number;
@@ -39,6 +43,9 @@ interface AssetCardProps {
 export default function AssetCard({
   href,
   photoUrl,
+  videoUrl,
+  photoCount = 0,
+  videoCount = 0,
   listerRole,
   listerRating,
   listerRatingCount,
@@ -60,8 +67,16 @@ export default function AssetCard({
       <Link href={href} className="block relative h-52 bg-gray-100">
         {photoUrl ? (
           <img src={photoUrl} alt="" className="w-full h-full object-cover" />
+        ) : videoUrl ? (
+          <video src={`${videoUrl}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} className="w-full h-full object-cover bg-slate-800" />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-400 text-sm">{t("noPhotoYet")}</div>
+        )}
+
+        {videoCount > 0 && (
+          <span className="absolute bottom-2 right-2 rounded-md bg-slate-900/80 px-2 py-0.5 text-[11px] font-bold text-white pointer-events-none">
+            {photoCount > 0 ? `📷 ${photoCount} · ` : ""}▶ {t("videoCount", { count: videoCount })}
+          </span>
         )}
 
         <ListerRoleBadge role={listerRole} variant="overlay" />

@@ -164,60 +164,6 @@ function NavbarCartButton({ count }: { count: number }) {
   );
 }
 
-function AvatarMenu({ profile, items, onLogOut, logOutLabel, accountLabel }: {
-  profile: UserProfile | null;
-  items: { href: string; label: string }[];
-  onLogOut: () => void;
-  logOutLabel: string;
-  accountLabel: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useDismiss(open, () => setOpen(false));
-  const name = profile?.full_name || profile?.username || "";
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={name || accountLabel}
-        title={name || accountLabel}
-        onClick={() => setOpen((o) => !o)}
-        className="w-10 h-10 rounded-full flex items-center justify-center ring-2 ring-white/20 hover:ring-amber-300 transition-shadow overflow-hidden"
-      >
-        <NavUserIcon size={36} />
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full pt-2 z-50">
-          <div role="menu" className="w-60 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl shadow-black/50 p-1.5">
-            {name && <p className="px-3 py-2 text-xs font-bold text-slate-400 truncate border-b border-slate-800 mb-1">{name}</p>}
-            {items.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                role="menuitem"
-                onClick={() => setOpen(false)}
-                className="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-200 hover:text-white hover:bg-slate-800 transition-colors"
-              >
-                {item.label}
-              </Link>
-            ))}
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => { setOpen(false); onLogOut(); }}
-              className="w-full text-left px-3 py-2.5 mt-1 rounded-xl text-sm font-semibold text-rose-300 hover:bg-slate-800 border-t border-slate-800 transition-colors"
-            >
-              {logOutLabel}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function MobileGroup({ title, items, onNavigate }: { title: string; items: NavMenuItem[]; onNavigate: () => void }) {
   return (
     <div>
@@ -374,7 +320,14 @@ export default function Navbar(): ReactNode {
                 >
                   <NavChatIcon size={26} />
                 </Link>
-                <AvatarMenu profile={profile} items={accountItems} onLogOut={handleLogOut} logOutLabel={t("logOut")} accountLabel={t("myAccount")} />
+                <Link
+                  href="/account"
+                  aria-label={profile?.full_name || profile?.username || t("myAccount")}
+                  title={profile?.full_name || profile?.username || t("myAccount")}
+                  className="w-10 h-10 rounded-full flex items-center justify-center ring-2 ring-white/20 hover:ring-amber-300 transition-shadow overflow-hidden"
+                >
+                  <NavUserIcon size={36} />
+                </Link>
               </>
             ) : (
               <Link href="/login" className="whitespace-nowrap flex items-center gap-2 text-sm font-semibold text-slate-200 hover:text-white px-3 py-1.5 rounded-lg hover:bg-white/10 transition-colors">

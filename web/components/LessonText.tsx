@@ -13,7 +13,11 @@ import { Fragment, type ReactNode } from "react";
  * (never raw HTML), and only http(s) links are made clickable, so lesson text can't inject markup or scripts.
  */
 export default function LessonText({ text, className = "" }: { text: string; className?: string }) {
-  return <div className={`space-y-4 text-base leading-relaxed text-slate-800 ${className}`}>{blocks(text)}</div>;
+  return (
+    <div className={`space-y-5 text-[15.5px] leading-[1.75] text-slate-700 ${className}`}>
+      {blocks(text)}
+    </div>
+  );
 }
 
 type Block =
@@ -86,26 +90,46 @@ function blocks(text: string): ReactNode[] {
   return parse(text).map((block, index) => {
     switch (block.kind) {
       case "heading": {
-        const styles = { 1: "text-xl font-bold text-slate-900", 2: "text-lg font-bold text-slate-900", 3: "font-semibold text-slate-900" };
+        const styles = {
+          1: "font-[family-name:var(--font-display)] text-xl font-extrabold tracking-tight text-[var(--navy)] border-b border-slate-100 pb-2",
+          2: "font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-slate-900",
+          3: "text-base font-bold text-slate-900",
+        };
         const Tag = (["h3", "h4", "h5"] as const)[block.level - 1];
         return <Tag key={index} className={`${styles[block.level]} pt-2`}>{inline(block.text)}</Tag>;
       }
       case "list": {
-        const items = block.items.map((item, i) => <li key={i}>{inline(item)}</li>);
         return block.ordered ? (
-          <ol key={index} start={block.start} className="list-decimal space-y-1.5 pl-6 marker:font-semibold marker:text-slate-500">{items}</ol>
+          <ol key={index} className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5">
+            {block.items.map((item, i) => (
+              <li key={i} className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--navy)] text-xs font-bold text-white">
+                  {block.start + i}
+                </span>
+                <span className="min-w-0 flex-1 text-slate-700">{inline(item)}</span>
+              </li>
+            ))}
+          </ol>
         ) : (
-          <ul key={index} className="list-disc space-y-1.5 pl-6 marker:text-amber-500">{items}</ul>
+          <ul key={index} className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:p-5">
+            {block.items.map((item, i) => (
+              <li key={i} className="flex items-start gap-3">
+                <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-amber-500 ring-4 ring-amber-500/15" aria-hidden />
+                <span className="min-w-0 flex-1 text-slate-700">{inline(item)}</span>
+              </li>
+            ))}
+          </ul>
         );
       }
       case "quote":
         return (
-          <aside key={index} className="rounded-xl border-l-4 border-amber-400 bg-amber-50 px-4 py-3 text-slate-800">
-            {withBreaks(block.lines)}
+          <aside key={index} className="flex gap-3 rounded-2xl border border-amber-200/90 bg-gradient-to-r from-amber-50 to-amber-50/40 px-4 py-3.5 text-slate-800 shadow-2xs">
+            <span className="mt-0.5 shrink-0 text-base" aria-hidden>💡</span>
+            <div className="min-w-0 flex-1 text-sm font-medium leading-relaxed">{withBreaks(block.lines)}</div>
           </aside>
         );
       default:
-        return <p key={index}>{withBreaks(block.lines)}</p>;
+        return <p key={index} className="first:text-[16.5px] first:font-medium first:text-slate-900">{withBreaks(block.lines)}</p>;
     }
   });
 }

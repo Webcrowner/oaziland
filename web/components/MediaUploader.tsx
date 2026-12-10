@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useId, type ReactNode } from "react";
+import { useState, useRef, useId, useEffect, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { checkMediaFile, uploadMediaFile, type MediaUploadResult } from "@/lib/api";
 import { loginHref } from "@/lib/authRedirect";
@@ -17,6 +17,7 @@ export default function MediaUploader({
   multiple = true,
   accept = "image/*,video/*",
   triggerClassName,
+  allowCamera = false,
 }: {
   folder: string;
   onUploaded: (result: MediaUploadResult) => void;
@@ -24,11 +25,16 @@ export default function MediaUploader({
   multiple?: boolean;
   accept?: string;
   triggerClassName?: string;
+  allowCamera?: boolean;
 }) {
   const t = useTranslations("MediaUploader");
   const locale = useLocale();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [status, setStatus] = useState<"idle" | "uploading" | "error">("idle");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [percent, setPercent] = useState(0);
@@ -42,9 +48,83 @@ export default function MediaUploader({
     abortRef.current?.abort();
   }
 
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const picked = Array.from(e.target.files ?? []);
-    if (inputRef.current) inputRef.current.value = "";
+  function stopCamera() {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setCameraOpen(false);
+  }
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  async function openCamera() {
+    const token = localStorage.getItem("access_token");
+    if (!token) {
+      const here = window.location.pathname.replace(/^\/(en|fr)(?=\/|$)/, "") || "/";
+      window.location.href = `/${locale}${loginHref(`${here}${window.location.search}`)}`;
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      if (!window.isSecureContext) {
+        setErrors(["Camera requires localhost or HTTPS."]);
+        setStatus("error");
+        return;
+      }
+      cameraInputRef.current?.click();
+      return;
+    }
+    setErrors([]);
+    setStatus("idle");
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+      } catch {
+        // Some desktop/laptop webcams reject facingMode constraints; retry with generic video: true.
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      streamRef.current = stream;
+      setCameraOpen(true);
+      window.requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => undefined);
+        }
+      });
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : "";
+      const msg = name === "NotAllowedError"
+        ? "Camera permission was denied. Allow camera access in your browser and try again."
+        : name === "NotFoundError"
+          ? "No camera device was found on this device."
+          : "Could not open camera on this device.";
+      setErrors([msg]);
+      setStatus("error");
+    }
+  }
+
+  function captureFrame() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    stopCamera();
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], `camera-${Date.now()}.jpg`, { type: "image/jpeg" });
+      void uploadFiles([file]);
+    }, "image/jpeg", 0.9);
+  }
+
+  async function uploadFiles(picked: File[]) {
     if (picked.length === 0) return;
 
     const token = localStorage.getItem("access_token");
@@ -99,12 +179,25 @@ export default function MediaUploader({
     setStatus(problems.length > 0 ? "error" : "idle");
   }
 
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(e.target.files ?? []);
+    if (inputRef.current) inputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
+    await uploadFiles(picked);
+  }
+
   return (
     <div>
       <input
         ref={inputRef} type="file" accept={accept} multiple={multiple} onChange={handleFileChange}
         id={inputId} className="hidden"
       />
+      {allowCamera && (
+        <input
+          ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleFileChange}
+          className="hidden"
+        />
+      )}
       {status === "uploading" ? (
         <div className="w-full min-w-[15rem] rounded-xl border border-slate-200 bg-white p-3 text-left">
           <div className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-700">
@@ -125,12 +218,39 @@ export default function MediaUploader({
           </div>
         </div>
       ) : (
-        <label
-          htmlFor={inputId}
-          className={triggerClassName ?? "inline-flex items-center gap-2 border border-[var(--navy)] text-[var(--navy)] font-semibold px-4 py-2 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors text-sm"}
-        >
-          {label}
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label
+            htmlFor={inputId}
+            className={triggerClassName ?? "inline-flex items-center gap-2 border border-[var(--navy)] text-[var(--navy)] font-semibold px-4 py-2 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors text-sm"}
+          >
+            {label}
+          </label>
+          {allowCamera && (
+            <button
+              type="button"
+              onClick={openCamera}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-50 px-3.5 py-2 text-sm font-semibold text-slate-900 transition-colors hover:bg-amber-100 cursor-pointer"
+            >
+              <span aria-hidden>📷</span>
+              <span>Take photo</span>
+            </button>
+          )}
+        </div>
+      )}
+      {cameraOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="Camera">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-slate-950 text-white shadow-2xl">
+            <video ref={videoRef} playsInline muted className="aspect-[4/3] w-full bg-black object-cover" />
+            <div className="flex items-center justify-between gap-3 p-4">
+              <button type="button" onClick={stopCamera} className="rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-white/10">
+                {t("cancel")}
+              </button>
+              <button type="button" onClick={captureFrame} className="rounded-xl bg-amber-400 px-5 py-2 text-sm font-bold text-slate-950 hover:bg-amber-300">
+                📷 Capture
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {status === "error" && (
         <ul className="text-red-600 text-xs mt-1 space-y-0.5" role="alert">

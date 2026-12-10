@@ -44,6 +44,24 @@ const STATUS_VARIANT: Record<string, "navy" | "gold" | "green" | "clay"> = {
   REQUESTED: "gold", ACCEPTED: "navy", EN_ROUTE: "navy", IN_PROGRESS: "navy", COMPLETED: "green", CANCELLED: "clay", DISPUTED: "clay",
 };
 
+const JOB_STEPS = ["REQUESTED", "ACCEPTED", "IN_PROGRESS", "COMPLETED"] as const;
+
+function JobProgressTrack({ status }: { status: string }) {
+  if (status === "CANCELLED" || status === "DISPUTED") return null;
+  const normalized = status === "EN_ROUTE" ? "ACCEPTED" : status;
+  const activeIdx = JOB_STEPS.indexOf(normalized as (typeof JOB_STEPS)[number]);
+  if (activeIdx < 0) return null;
+  return (
+    <div className="mb-3 flex items-center gap-1.5" aria-hidden>
+      {JOB_STEPS.map((step, idx) => (
+        <div key={step} className="flex flex-1 items-center gap-1.5">
+          <span className={`h-1.5 w-full rounded-full transition-colors ${idx <= activeIdx ? "bg-amber-400" : "bg-slate-200"}`} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Taskln Service — real on-demand technician dispatch, branded
  * "Taskln Service" in the interface per the founder's naming, backed
@@ -119,6 +137,7 @@ export default function TasklnServicePage() {
   const [hasMore, setHasMore] = useState(false);
   const [listLoading, setListLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [mobileFormOpen, setMobileFormOpen] = useState(true);
 
   const load = useCallback(() => {
     const token = localStorage.getItem("access_token");
@@ -434,110 +453,143 @@ export default function TasklnServicePage() {
   }
 
   return (
-    <main className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-white shadow-xl shadow-slate-900/10 mb-6">
-        <div className="pointer-events-none absolute -top-24 -right-16 h-72 w-72 rounded-full bg-amber-400/20 blur-3xl" />
-        <div className="relative p-5 sm:p-8 flex flex-col sm:flex-row sm:items-center gap-5">
-          <div className="flex items-center gap-4 sm:gap-5 min-w-0 flex-1">
-            <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 shadow-lg shadow-amber-500/25">
-              <IconWrench size={28} />
+    <div className="min-h-screen bg-slate-50/70">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+        <section className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-white shadow-xl shadow-slate-900/10">
+          <div className="pointer-events-none absolute -top-24 -right-16 h-72 w-72 rounded-full bg-amber-400/20 blur-3xl" />
+          <div className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:p-7">
+            <div className="flex min-w-0 flex-1 items-center gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 shadow-lg shadow-amber-500/25 sm:h-14 sm:w-14">
+                <IconWrench size={26} />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-2xl font-black tracking-tight sm:text-3xl">{t("title")}</h1>
+                <p className="mt-0.5 text-sm text-slate-300">{t("subtitle")}</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight">{t("title")}</h1>
-              <p className="mt-1 text-sm text-slate-400">{t("subtitle")}</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href="/technicians" className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold bg-white/10 text-white border border-white/15 hover:bg-white/15 transition-colors whitespace-nowrap">{t("findTechnician")}</Link>
-            <Link href="/technician-dashboard" className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold bg-amber-400 text-slate-900 hover:bg-amber-300 transition-colors whitespace-nowrap">
-              {t("technicianDashboard")} <IconChevronRight size={14} />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <form onSubmit={handleRequest} className={`${cardCls} mb-6 flex flex-col gap-4`}>
-        <div>
-          <h2 className="text-lg font-black tracking-tight text-slate-900">{t("requestTaskln")}</h2>
-          <p className="mt-0.5 text-sm text-slate-500">{t("requestIntro")}</p>
-        </div>
-        {chosenTechnician && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-sm">
-            <span className="font-semibold text-slate-800">{t("requestingTechnician", { name: chosenTechnician.name })}</span>
-            <button type="button" onClick={() => setChosenTechnician(null)} className="text-xs font-bold text-slate-600 underline cursor-pointer">{t("askAllTechnicians")}</button>
-          </div>
-        )}
-        {chosenTechnicianMissing && !chosenTechnician && (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">{t("chosenTechnicianUnavailable")}</p>
-        )}
-        {technicianLookupFailedId && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
-            <span>{t("chosenTechnicianLookupFailed")}</span>
-            <span className="flex gap-2">
-              <button type="button" onClick={() => lookupChosenTechnician(technicianLookupFailedId)} className={pillBtnCls}>{t("retry")}</button>
-              <button type="button" onClick={() => setTechnicianLookupFailedId(null)} className={pillBtnCls}>{t("askAllTechnicians")}</button>
-            </span>
-          </div>
-        )}
-        <StepHeading step={1} title={t("stepWhat")} />
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <select aria-label={t("categoryLabel")} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
-            {(chosenTechnician ? chosenTechnician.specialties : TASKLN_CATEGORY_CODES).map((value) => <option key={value} value={value}>{labels.category(value)}</option>)}
-          </select>
-          <select aria-label={t("priorityLabel")} value={priority} onChange={(e) => setPriority(e.target.value)} className={inputCls}>
-            <option value="SCHEDULED">{t("scheduled")}</option>
-            <option value="URGENT">{t("urgent")}</option>
-          </select>
-        </div>
-        <textarea required aria-label={t("descriptionLabel")} rows={3} minLength={10} maxLength={2000} placeholder={t("descriptionPlaceholder")} value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} />
-        <div className="flex flex-col gap-2">
-          {problemPhotos.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {problemPhotos.map((url) => (
-                <div key={url} className="relative">
-                  <img src={url} alt={t("problemPhotos")} className="w-16 h-16 object-cover rounded-xl border border-slate-200" />
-                  <button type="button" onClick={() => setProblemPhotos((prev) => prev.filter((u) => u !== url))} aria-label={t("removePhoto")} className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-slate-900 text-white text-xs leading-none cursor-pointer">×</button>
-                </div>
-              ))}
+              <Link href="/technicians" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-white/15">{t("findTechnician")}</Link>
+              <Link href="/technician-dashboard" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-900 transition-colors hover:bg-amber-300">
+                {t("technicianDashboard")} <IconChevronRight size={14} />
+              </Link>
             </div>
-          )}
-          {problemPhotos.length < 5 && (
-            <MediaUploader folder="services" accept="image/*" label={t("addProblemPhoto")} onUploaded={(result) => setProblemPhotos((prev) => (prev.length < 5 ? [...prev, result.url] : prev))} />
-          )}
-        </div>
-        <StepHeading step={2} title={t("stepWhere")} />
-        {priority === "URGENT" ? (
-          <p className="rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">{t("urgentHint")}</p>
-        ) : (
-          <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-            {t("whenNeeded")}
-            <input type="datetime-local" min={nowLocalInput()} value={newScheduledFor} onChange={(e) => setNewScheduledFor(e.target.value)} className={`${inputCls} mt-1.5 normal-case font-normal tracking-normal`} />
-          </label>
-        )}
-        <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-          {t("addressLabel")}
-          <input type="text" maxLength={255} value={addressNote} onChange={(e) => setAddressNote(e.target.value)} placeholder={t("addressPlaceholder")} className={`${inputCls} mt-1.5 normal-case font-normal tracking-normal`} />
-        </label>
-        <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-          {t("areaLabel")}
-          <input type="text" maxLength={100} value={areaLabel} onChange={(e) => setAreaLabel(e.target.value)} placeholder={t("areaPlaceholder")} className={`${inputCls} mt-1.5 normal-case font-normal tracking-normal`} />
-        </label>
-        <div className="p-3.5 bg-amber-50/60 border border-amber-200/80 rounded-2xl">
-          <label className="text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5">
-            {t("siteLocationLabel")}
-          </label>
-          <GpsCaptureButton
-            onCapture={(coords) => setGpsCoords(coords)}
-            currentCoords={gpsCoords}
-            label={t("captureSiteGps")}
-            hint={t("siteGpsHint")}
-            onClear={() => setGpsCoords({ latitude: null, longitude: null })}
-            clearLabel={t("remove")}
-          />
-        </div>
-        <Button size="lg" disabled={requesting || technicianLookupPending || technicianLookupFailedId !== null || !description.trim() || (gpsCoords.latitude === null && !areaLabel.trim())}>{requesting ? t("requesting") : t("requestTaskln")}</Button>
-        {gpsCoords.latitude === null && !areaLabel.trim() && <p className="text-xs text-slate-500">{t("captureGpsHint")}</p>}
-      </form>
+          </div>
+        </section>
+
+        <div className="grid gap-6 lg:grid-cols-[26rem_1fr] lg:items-start">
+          <div className="lg:sticky lg:top-6">
+            <div className={cardCls}>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-black tracking-tight text-slate-900">{t("requestTaskln")}</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">{t("requestIntro")}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileFormOpen((o) => !o)}
+                  aria-expanded={mobileFormOpen}
+                  className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 lg:hidden"
+                >
+                  {mobileFormOpen ? "−" : "+"}
+                </button>
+              </div>
+
+              <form onSubmit={handleRequest} className={`${mobileFormOpen ? "mt-4 flex" : "hidden lg:mt-4 lg:flex"} flex-col gap-3.5`}>
+                {chosenTechnician && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-sm">
+                    <span className="font-semibold text-slate-800">{t("requestingTechnician", { name: chosenTechnician.name })}</span>
+                    <button type="button" onClick={() => setChosenTechnician(null)} className="cursor-pointer text-xs font-bold text-slate-600 underline">{t("askAllTechnicians")}</button>
+                  </div>
+                )}
+                {chosenTechnicianMissing && !chosenTechnician && (
+                  <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">{t("chosenTechnicianUnavailable")}</p>
+                )}
+                {technicianLookupFailedId && (
+                  <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                    <span>{t("chosenTechnicianLookupFailed")}</span>
+                    <span className="flex gap-2">
+                      <button type="button" onClick={() => lookupChosenTechnician(technicianLookupFailedId)} className={pillBtnCls}>{t("retry")}</button>
+                      <button type="button" onClick={() => setTechnicianLookupFailedId(null)} className={pillBtnCls}>{t("askAllTechnicians")}</button>
+                    </span>
+                  </div>
+                )}
+
+                <StepHeading step={1} title={t("stepWhat")} />
+                <select aria-label={t("categoryLabel")} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
+                  {(chosenTechnician ? chosenTechnician.specialties : TASKLN_CATEGORY_CODES).map((value) => <option key={value} value={value}>{labels.category(value)}</option>)}
+                </select>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label={t("priorityLabel")}>
+                  <button
+                    type="button"
+                    onClick={() => setPriority("SCHEDULED")}
+                    className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${priority === "SCHEDULED" ? "border-slate-900 bg-slate-900 text-amber-300" : "border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100"}`}
+                  >
+                    📅 {t("scheduled")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPriority("URGENT")}
+                    className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${priority === "URGENT" ? "border-red-600 bg-red-600 text-white" : "border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-slate-100"}`}
+                  >
+                    ⚡ {t("urgent")}
+                  </button>
+                </div>
+                <textarea required aria-label={t("descriptionLabel")} rows={3} minLength={10} maxLength={2000} placeholder={t("descriptionPlaceholder")} value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} />
+                <div className="flex flex-col gap-2">
+                  {problemPhotos.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {problemPhotos.map((url) => (
+                        <div key={url} className="relative">
+                          <img src={url} alt={t("problemPhotos")} className="h-14 w-14 rounded-xl border border-slate-200 object-cover" />
+                          <button type="button" onClick={() => setProblemPhotos((prev) => prev.filter((u) => u !== url))} aria-label={t("removePhoto")} className="absolute -right-1.5 -top-1.5 h-5 w-5 cursor-pointer rounded-full bg-slate-900 text-xs leading-none text-white">×</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {problemPhotos.length < 5 && (
+                    <MediaUploader folder="services" accept="image/*" label={t("addProblemPhoto")} onUploaded={(result) => setProblemPhotos((prev) => (prev.length < 5 ? [...prev, result.url] : prev))} />
+                  )}
+                </div>
+
+                <StepHeading step={2} title={t("stepWhere")} />
+                {priority === "URGENT" ? (
+                  <p className="rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">{t("urgentHint")}</p>
+                ) : (
+                  <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                    {t("whenNeeded")}
+                    <input type="datetime-local" min={nowLocalInput()} value={newScheduledFor} onChange={(e) => setNewScheduledFor(e.target.value)} className={`${inputCls} mt-1.5 font-normal normal-case tracking-normal`} />
+                  </label>
+                )}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                    {t("areaLabel")}
+                    <input type="text" maxLength={100} value={areaLabel} onChange={(e) => setAreaLabel(e.target.value)} placeholder={t("areaPlaceholder")} className={`${inputCls} mt-1.5 font-normal normal-case tracking-normal`} />
+                  </label>
+                  <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                    {t("addressLabel")}
+                    <input type="text" maxLength={255} value={addressNote} onChange={(e) => setAddressNote(e.target.value)} placeholder={t("addressPlaceholder")} className={`${inputCls} mt-1.5 font-normal normal-case tracking-normal`} />
+                  </label>
+                </div>
+                <div className="rounded-2xl border border-amber-200/80 bg-amber-50/60 p-3.5">
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-800">
+                    {t("siteLocationLabel")}
+                  </label>
+                  <GpsCaptureButton
+                    onCapture={(coords) => setGpsCoords(coords)}
+                    currentCoords={gpsCoords}
+                    label={t("captureSiteGps")}
+                    hint={t("siteGpsHint")}
+                    onClear={() => setGpsCoords({ latitude: null, longitude: null })}
+                    clearLabel={t("remove")}
+                  />
+                </div>
+                <Button size="lg" disabled={requesting || technicianLookupPending || technicianLookupFailedId !== null || !description.trim() || (gpsCoords.latitude === null && !areaLabel.trim())}>{requesting ? t("requesting") : t("requestTaskln")}</Button>
+                {gpsCoords.latitude === null && !areaLabel.trim() && <p className="text-xs text-slate-500">{t("captureGpsHint")}</p>}
+              </form>
+            </div>
+          </div>
+
+          <div className="min-w-0 space-y-4">
 
       {notice && <p role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800"><IconCheckCircle size={16} className="shrink-0" /> {notice}</p>}
       {loadError && (
@@ -616,32 +668,37 @@ export default function TasklnServicePage() {
         <div className="flex flex-col gap-4">
           {requests.map((request) => (
             <div key={request.id} className={cardCls}>
-              <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="text-base font-black tracking-tight text-slate-900">{labels.category(request.category)}</p>
                 <div className="flex gap-2">
                   {request.priority === "URGENT" && <Badge variant="clay">{t("urgent")}</Badge>}
                   <Badge variant={STATUS_VARIANT[request.status] || "neutral"}>{labels.status(request.status)}</Badge>
                 </div>
               </div>
-              <p className="text-sm text-slate-600 mb-3">{request.description}</p>
+              <JobProgressTrack status={request.status} />
+              <p className="mb-3 text-sm leading-relaxed text-slate-600">{request.description}</p>
               {request.requester !== myUserId && request.requester_rating && (
-                <p className="text-xs text-slate-500 mb-3">
+                <p className="mb-3 text-xs text-slate-500">
                   {request.requester_rating.count > 0 ? t("clientRating", { average: request.requester_rating.average ?? 0, count: request.requester_rating.count }) : t("clientNotRated")}
                 </p>
               )}
               {request.status === "REQUESTED" && request.requested_technician && (
-                <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mb-3">
+                <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs font-semibold text-amber-800">
                   {request.requested_technician === myUserId ? t("requestedYou") : t("requestedFrom", { name: request.requested_technician_name || t("technicianFallback") })}
                 </p>
               )}
-              {request.area_label && (
-                <p className="text-xs text-slate-700 mb-3"><span className="font-semibold">{t("areaShown")}:</span> {request.area_label}</p>
-              )}
-              {request.address_note && (
-                <p className="text-xs text-slate-700 mb-3"><span className="font-semibold">{t("addressShown")}:</span> {request.address_note}</p>
-              )}
-              {request.scheduled_for && (
-                <p className="text-xs text-slate-600 mb-3">{t("scheduledFor", { date: formatDateTime(request.scheduled_for) })}</p>
+              {(request.area_label || request.address_note || request.scheduled_for) && (
+                <div className="mb-3 grid grid-cols-1 gap-2 rounded-2xl bg-slate-50/90 p-3 text-xs text-slate-600 sm:grid-cols-2">
+                  {request.area_label && (
+                    <p><span className="font-semibold text-slate-800">{t("areaShown")}:</span> {request.area_label}</p>
+                  )}
+                  {request.address_note && (
+                    <p><span className="font-semibold text-slate-800">{t("addressShown")}:</span> {request.address_note}</p>
+                  )}
+                  {request.scheduled_for && (
+                    <p className="sm:col-span-2"><span className="font-semibold text-slate-800">{formatDateTime(request.scheduled_for)}</span></p>
+                  )}
+                </div>
               )}
 
               {request.latitude && request.longitude && request.requester !== myUserId && request.technician !== myUserId && (
@@ -944,6 +1001,9 @@ export default function TasklnServicePage() {
           </div>
         </div>
       )}
-    </main>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }

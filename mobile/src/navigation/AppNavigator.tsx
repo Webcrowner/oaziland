@@ -65,6 +65,7 @@ import AgencyProfileScreen from "../screens/AgencyProfileScreen";
 import CareersScreen from "../screens/CareersScreen";
 import TestimonialsScreen from "../screens/TestimonialsScreen";
 import TrainingsScreen from "../screens/TrainingsScreen";
+import CourseScreen from "../screens/CourseScreen";
 import ServicesScreen from "../screens/ServicesScreen";
 import PremiumScreen from "../screens/PremiumScreen";
 import PrivacySettingsScreen from "../screens/PrivacySettingsScreen";
@@ -73,6 +74,7 @@ import TechnicianDashboardScreen from "../screens/TechnicianDashboardScreen";
 import KycScreen from "../screens/KycScreen";
 import AboutScreen from "../screens/AboutScreen";
 import ContactScreen from "../screens/ContactScreen";
+import SuggestionBoxScreen from "../screens/SuggestionBoxScreen";
 import HowItWorksScreen from "../screens/HowItWorksScreen";
 import type { BrowsableCategory } from "../lib/api";
 
@@ -137,6 +139,7 @@ export type RootStackParamList = {
   Careers: { jobId?: string } | undefined;
   Testimonials: undefined;
   Trainings: undefined;
+  Course: { enrollmentId: string; title: string };
   Services: undefined;
   Premium: undefined;
   PrivacySettings: undefined;
@@ -145,6 +148,7 @@ export type RootStackParamList = {
   Kyc: undefined;
   About: undefined;
   Contact: undefined;
+  SuggestionBox: undefined;
   HowItWorks: undefined;
 };
 
@@ -251,7 +255,8 @@ export default function AppNavigator() {
         <Stack.Screen name="AgencyProfile" component={AgencyProfileScreen} options={{ title: "Agency Profile" }} />
         <Stack.Screen name="Careers" component={CareersScreen} options={{ title: "Careers" }} />
         <Stack.Screen name="Testimonials" component={TestimonialsScreen} options={{ title: "Testimonials" }} />
-        <Stack.Screen name="Trainings" component={TrainingsScreen} options={{ title: "Trainings" }} />
+        <Stack.Screen name="Trainings" component={TrainingsScreen} options={{ title: t("learn.title") }} />
+        <Stack.Screen name="Course" component={CourseScreen} options={({ route }) => ({ title: route.params.title })} />
         <Stack.Screen name="Services" component={ServicesScreen} options={{ title: "Services" }} />
         <Stack.Screen name="Premium" component={PremiumScreen} options={{ title: "Premium" }} />
         <Stack.Screen name="PrivacySettings" component={PrivacySettingsScreen} options={{ title: "Privacy Settings" }} />
@@ -260,6 +265,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Kyc" component={KycScreen} options={{ title: "Verify Your Identity" }} />
         <Stack.Screen name="About" component={AboutScreen} options={{ title: "About" }} />
         <Stack.Screen name="Contact" component={ContactScreen} options={{ title: "Contact" }} />
+        <Stack.Screen name="SuggestionBox" component={SuggestionBoxScreen} options={{ title: "Suggestion box" }} />
         <Stack.Screen name="HowItWorks" component={HowItWorksScreen} options={{ title: "How It Works" }} />
       </Stack.Navigator>
     </NavigationContainer>

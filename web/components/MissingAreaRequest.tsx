@@ -67,7 +67,7 @@ export default function MissingAreaRequest({ quarters, className = "" }: { quart
             >
               {status === "sending" ? t("sending") : t("send")}
             </button>
-            <button type="button" onClick={() => setOpen(false)} className="text-xs text-slate-500 underline">{t("cancel")}</button>
+            <button type="button" onClick={() => setOpen(false)} className="py-2.5 text-xs text-slate-500 underline">{t("cancel")}</button>
             {error && <span className="text-xs text-red-600">{error}</span>}
           </div>
           <p className="sm:col-span-3 text-[11px] text-slate-500">

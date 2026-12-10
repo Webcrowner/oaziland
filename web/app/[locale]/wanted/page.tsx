@@ -464,7 +464,7 @@ export default function WantedBoardPage() {
                 ) : (
                   <Link
                     href="/login"
-                    className="ml-auto text-xs font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1"
+                    className="ml-auto flex min-h-11 items-center gap-1 text-xs font-bold text-amber-600 hover:text-amber-700 sm:min-h-0"
                   >
                     <span>{t("signInToRespond")}</span>
                     <span>→</span>
@@ -559,7 +559,7 @@ export default function WantedBoardPage() {
                   </span>
                   <button
                     onClick={() => setShowForm(true)}
-                    className="ml-auto text-xs font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1"
+                    className="ml-auto flex min-h-11 items-center gap-1 text-xs font-bold text-amber-600 hover:text-amber-700 sm:min-h-0"
                   >
                     <span>Post a Match or Similar Request</span>
                     <span>→</span>

@@ -7,6 +7,7 @@ import QuarterOptions from "@/components/QuarterOptions";
 import MissingAreaRequest from "@/components/MissingAreaRequest";
 import PageHeader from "@/components/ui/PageHeader";
 import AssetCard from "@/components/AssetCard";
+import { mediaSummary } from "@/lib/media";
 import Button from "@/components/ui/Button";
 import LoadError from "@/components/ui/LoadError";
 import MediaUploader from "@/components/MediaUploader";
@@ -439,13 +440,16 @@ export default function HotelsPage() {
                     Number(rt.base_rate_xaf) < Number(min.base_rate_xaf) ? rt : min
                   )
                 : null;
-              const photo = hotel.photos?.find((p) => p.media_type === "PHOTO");
+              const media = mediaSummary(hotel.photos);
 
               return (
                 <AssetCard
                   key={hotel.id}
                   href={`/hotels/${hotel.id}`}
-                  photoUrl={photo?.url}
+                  photoUrl={media.photoUrl}
+                  videoUrl={media.videoUrl}
+                  photoCount={media.photoCount}
+                  videoCount={media.videoCount}
                   listerRole={hotel.lister_role}
                   listerRating={hotel.lister_average_rating}
                   listerRatingCount={hotel.lister_rating_count}
@@ -502,7 +506,7 @@ export default function HotelsPage() {
                       recipientId={hotel.owner}
                       recipientName={hotel.owner_name || "Hotel Manager"}
                       label="Message Hotel Manager"
-                      className="w-full inline-flex items-center justify-center gap-1.5 bg-slate-900 text-amber-300 font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-slate-800 transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-1.5 bg-slate-900 text-amber-300 font-semibold px-3 py-2.5 sm:py-1.5 rounded-lg text-xs hover:bg-slate-800 transition-colors"
                     />
                   )}
                 </AssetCard>

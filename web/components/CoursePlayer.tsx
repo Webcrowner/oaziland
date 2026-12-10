@@ -14,6 +14,20 @@ import PeerReviewPanel from "@/components/PeerReviewPanel";
 import { loginHref } from "@/lib/authRedirect";
 import { relativeTime } from "@/lib/relativeTime";
 
+const KIND_STYLE: Record<CourseOutlineLesson["kind"], { badge: string; icon: string }> = {
+  VIDEO: { badge: "bg-indigo-50 text-indigo-700 ring-indigo-200/70", icon: "▶" },
+  TEXT: { badge: "bg-sky-50 text-sky-700 ring-sky-200/70", icon: "¶" },
+  PDF: { badge: "bg-rose-50 text-rose-700 ring-rose-200/70", icon: "📄" },
+  QUIZ: { badge: "bg-amber-50 text-amber-800 ring-amber-200/70", icon: "✦" },
+  ASSIGNMENT: { badge: "bg-violet-50 text-violet-700 ring-violet-200/70", icon: "↑" },
+};
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function CoursePlayer({ programId }: { programId: string }) {
   const t = useTranslations("CoursePlayer");
   const locale = useLocale();
@@ -29,6 +43,7 @@ export default function CoursePlayer({ programId }: { programId: string }) {
   const [pdfError, setPdfError] = useState("");
   const [quizError, setQuizError] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
   const articleRef = useRef<HTMLElement>(null);
   const completedRef = useRef<HTMLDivElement>(null);
   const lastStatus = useRef<string | null>(null);
@@ -184,23 +199,50 @@ export default function CoursePlayer({ programId }: { programId: string }) {
     setAnswers((prev) => ({ ...prev, [questionId]: [value] }));
   }
 
-  if (state === "loading") return <p className="py-16 text-center text-slate-500">{t("loading")}</p>;
+  if (state === "loading") {
+    return (
+      <div className="animate-pulse space-y-6" aria-busy="true" aria-label={t("loading")}>
+        <div className="h-32 rounded-2xl bg-slate-200/80" />
+        <div className="grid gap-6 md:grid-cols-[20rem_1fr]">
+          <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4">
+            <div className="h-4 w-32 rounded bg-slate-200" />
+            <div className="h-9 rounded-lg bg-slate-100" />
+            <div className="h-9 rounded-lg bg-slate-100" />
+            <div className="h-9 rounded-lg bg-slate-100" />
+          </div>
+          <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-8">
+            <div className="h-4 w-20 rounded-full bg-amber-100" />
+            <div className="h-7 w-2/3 rounded bg-slate-200" />
+            <div className="h-64 rounded-xl bg-slate-100" />
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (state === "signin") {
     return (
-      <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <p className="mb-4 text-slate-700">{t("signIn")}</p>
-        <Link href={loginHref(`/trainings/${programId}/learn`)} className="inline-block rounded-xl bg-[var(--navy)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#25396a]">
+      <div className="mx-auto mt-10 max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--navy)]/10 text-xl text-[var(--navy)]" aria-hidden>🔒</div>
+        <p className="mb-5 text-slate-700">{t("signIn")}</p>
+        <Link href={loginHref(`/trainings/${programId}/learn`)} className="inline-block rounded-xl bg-[var(--navy)] px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#25396a]">
           {t("signInButton")}
         </Link>
       </div>
     );
   }
-  if (state === "error") return <p role="alert" className="py-16 text-center text-red-600">{t("loadFailed")}</p>;
+  if (state === "error") {
+    return (
+      <div role="alert" className="mx-auto mt-10 max-w-md rounded-2xl border border-red-200 bg-red-50/70 p-8 text-center text-red-700">
+        <p className="font-medium">{t("loadFailed")}</p>
+      </div>
+    );
+  }
   if (state === "notenrolled" || state === "unpaid") {
     return (
-      <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <p className="mb-4 text-slate-700">{state === "unpaid" ? t("notPaid") : t("notEnrolled")}</p>
-        <Link href={`/trainings/${programId}`} className="inline-block rounded-xl bg-[var(--navy)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#25396a]">{t("goToCoursePage")}</Link>
+      <div className="mx-auto mt-10 max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-xl text-amber-600" aria-hidden>🎓</div>
+        <p className="mb-5 text-slate-700">{state === "unpaid" ? t("notPaid") : t("notEnrolled")}</p>
+        <Link href={`/trainings/${programId}`} className="inline-block rounded-xl bg-[var(--navy)] px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#25396a]">{t("goToCoursePage")}</Link>
       </div>
     );
   }
@@ -217,35 +259,68 @@ export default function CoursePlayer({ programId }: { programId: string }) {
   const videoLink = lesson?.kind === "VIDEO" ? lesson.video_file_url || lesson.video_url : "";
 
   return (
-    <div>
-      <section className="hero-gradient relative mb-6 overflow-hidden rounded-2xl p-6 text-white md:p-8">
+    <div className="space-y-6">
+      <section className="hero-gradient relative overflow-hidden rounded-2xl px-6 py-5 text-white shadow-md md:px-8 md:py-6">
         {enrollment?.program_detail?.cover_image_url && (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element -- uploads from arbitrary storage hosts */}
             <img src={enrollment.program_detail.cover_image_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
-            <span className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/75 to-slate-950/40" aria-hidden />
+            <span className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/80 to-slate-950/50" aria-hidden />
           </>
         )}
-        <div className="relative">
-        <Link href="/my-learning" className="text-sm font-medium text-amber-300 hover:underline">{t("back")}</Link>
-        <h1 className="mt-3 font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight md:text-3xl">{outline.program.title}</h1>
-        {outline.progress.total > 0 && (
-        <div className="mt-5 max-w-xl">
-          <div className="mb-1.5 flex items-baseline justify-between text-xs text-slate-300">
-            <span>{t("progress", { done: outline.progress.done, total: outline.progress.total })}</span>
-            <span className="text-base font-bold text-white">{outline.progress.percent}%</span>
+        <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <Link href="/my-learning" className="inline-flex items-center gap-1 font-semibold text-amber-300 transition hover:text-amber-200 hover:underline">
+                {t("back")}
+              </Link>
+              {lessons.length > 0 && lessonIndex >= 0 && (
+                <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-medium text-slate-200 backdrop-blur-sm">
+                  {t("lessonPosition", { current: lessonIndex + 1, total: lessons.length })}
+                </span>
+              )}
+            </div>
+            <h1 className="mt-2 font-[family-name:var(--font-display)] text-xl font-bold tracking-tight md:text-2xl">
+              {outline.program.title}
+            </h1>
           </div>
-          <div
-            className="h-2.5 w-full overflow-hidden rounded-full bg-white/15"
-            role="progressbar"
-            aria-label={t("progressBarLabel", { title: outline.program.title })}
-            aria-valuetext={t("progress", { done: outline.progress.done, total: outline.progress.total })}
-            aria-valuenow={outline.progress.percent} aria-valuemin={0} aria-valuemax={100}
-          >
-            <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-500 transition-all duration-500" style={{ width: `${outline.progress.percent}%` }} />
-          </div>
-        </div>
-        )}
+
+          {outline.progress.total > 0 && (
+            <div className="flex shrink-0 items-center gap-4 rounded-xl bg-white/10 px-4 py-3 backdrop-blur-sm md:min-w-[15rem]">
+              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+                <svg className="h-11 w-11 -rotate-90" viewBox="0 0 36 36" aria-hidden>
+                  <circle cx="18" cy="18" r="15.5" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="3" />
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="15.5"
+                    fill="none"
+                    stroke="#34d399"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeDasharray={`${outline.progress.percent}, 100`}
+                  />
+                </svg>
+                <span className="absolute text-[11px] font-bold text-white">{outline.progress.percent}%</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-slate-200">
+                  {t("progress", { done: outline.progress.done, total: outline.progress.total })}
+                </p>
+                <div
+                  className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/20"
+                  role="progressbar"
+                  aria-label={t("progressBarLabel", { title: outline.program.title })}
+                  aria-valuetext={t("progress", { done: outline.progress.done, total: outline.progress.total })}
+                  aria-valuenow={outline.progress.percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-500 transition-all duration-500" style={{ width: `${outline.progress.percent}%` }} />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -287,18 +362,18 @@ export default function CoursePlayer({ programId }: { programId: string }) {
           )}
         </div>
       ) : (
-        <div className="grid gap-6 md:grid-cols-[19rem_1fr]">
-          <div className="md:sticky md:top-4 md:max-h-[calc(100vh-2rem)] md:self-start">
+        <div className="grid gap-6 lg:grid-cols-[20rem_1fr]">
+          <div className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start">
           {/* Phones: the lesson list folds into one bar above the lesson, so it doesn't push the lesson off screen. */}
           <button
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
             aria-expanded={menuOpen}
             aria-controls="course-contents"
-            className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-sm shadow-sm md:hidden"
+            className="flex w-full items-center gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-left text-sm shadow-sm transition hover:border-slate-300 lg:hidden"
           >
             <span className="flex-1">
-              <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">{t("courseContents")}</span>
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t("courseContents")}</span>
               <span className="block font-semibold text-slate-900">{t("lessonPosition", { current: lessonIndex + 1, total: lessons.length })}</span>
             </span>
             <span className={`text-slate-400 transition-transform ${menuOpen ? "rotate-180" : ""}`} aria-hidden>▾</span>
@@ -306,70 +381,147 @@ export default function CoursePlayer({ programId }: { programId: string }) {
           <nav
             id="course-contents"
             aria-label={t("courseContents")}
-            className={`${menuOpen ? "mt-2 block" : "hidden"} max-h-[70vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm md:mt-0 md:block md:max-h-[calc(100vh-2rem)]`}
+            className={`${menuOpen ? "mt-2 block" : "hidden"} max-h-[70vh] space-y-3 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-3 text-sm shadow-sm lg:mt-0 lg:block lg:max-h-[calc(100vh-2rem)]`}
           >
-            {outline.modules.map((m, mi) => (
-              <div key={m.id} className="mb-4 last:mb-0">
-                <p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--navy)] text-[10px] text-white">{mi + 1}</span>
-                  {m.title}
-                </p>
-                {m.due_at && !m.lessons.every((l) => l.completed) && (
-                  <p className={`-mt-1 mb-2 ml-7 text-[11px] ${m.overdue ? "font-semibold text-amber-700" : "text-slate-500"}`}>
-                    {m.overdue
-                      ? t("behindPace", { date: new Date(m.due_at).toLocaleDateString(locale, { dateStyle: "medium" }) })
-                      : t("suggestedBy", { date: new Date(m.due_at).toLocaleDateString(locale, { dateStyle: "medium" }) })}
-                  </p>
-                )}
-                <ul className="space-y-0.5">
-                  {m.lessons.map((l) => (
-                    <li key={l.id}>
-                      <button
-                        onClick={() => select(l.id, menuOpen)}
-                        aria-current={l.id === lesson?.id}
-                        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${l.id === lesson?.id ? "bg-[var(--navy)]/[0.07] font-semibold text-[var(--navy)] ring-1 ring-[var(--navy)]/15" : "text-slate-700 hover:bg-slate-50"}`}
-                      >
-                        <span
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${l.completed ? "bg-emerald-500 text-white" : "border border-slate-300 text-transparent"}`}
-                          aria-hidden
-                        >
-                          ✓
-                        </span>
-                        <span className="flex-1">{l.title}</span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500">{t(`kind${l.kind}`)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+            {outline.modules.map((m, mi) => {
+              const modDone = m.lessons.filter((l) => l.completed).length;
+              const modPct = m.lessons.length > 0 ? Math.round((modDone / m.lessons.length) * 100) : 0;
+              const isCollapsed = Boolean(collapsedModules[m.id]);
+              return (
+                <div key={m.id} className="rounded-2xl border border-slate-200/80 bg-slate-50/55 p-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedModules((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
+                    aria-expanded={!isCollapsed}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left transition hover:bg-white/80"
+                  >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[var(--navy)] text-[11px] font-bold text-white shadow-2xs">
+                      {mi + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-extrabold tracking-wide text-slate-800">{m.title}</span>
+                      <div className="mt-1 flex items-center gap-2">
+                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200">
+                          <div className="h-full rounded-full bg-emerald-500 transition-all duration-300" style={{ width: `${modPct}%` }} />
+                        </div>
+                        <span className="text-[10px] font-bold text-slate-500">{modDone}/{m.lessons.length}</span>
+                      </div>
+                    </div>
+                    <span className={`text-xs text-slate-400 transition-transform ${isCollapsed ? "-rotate-90" : ""}`} aria-hidden>▾</span>
+                  </button>
+                  {m.due_at && modDone < m.lessons.length && (
+                    <p className={`mt-1 mb-1 px-2 text-[11px] ${m.overdue ? "font-semibold text-amber-700" : "text-slate-500"}`}>
+                      {m.overdue
+                        ? t("behindPace", { date: new Date(m.due_at).toLocaleDateString(locale, { dateStyle: "medium" }) })
+                        : t("suggestedBy", { date: new Date(m.due_at).toLocaleDateString(locale, { dateStyle: "medium" }) })}
+                    </p>
+                  )}
+                  {!isCollapsed && (
+                    <ul className="mt-2 space-y-1">
+                      {m.lessons.map((l) => {
+                        const active = l.id === lesson?.id;
+                        const kindStyle = KIND_STYLE[l.kind];
+                        return (
+                          <li key={l.id}>
+                            <button
+                              onClick={() => select(l.id, menuOpen)}
+                              aria-current={active}
+                              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                                active
+                                  ? "bg-[var(--navy)] font-semibold text-white shadow-sm"
+                                  : "text-slate-700 hover:bg-white"
+                              }`}
+                            >
+                              <span
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] transition ${
+                                  l.completed
+                                    ? "bg-emerald-500 text-white"
+                                    : active
+                                      ? "border-2 border-amber-300 text-transparent"
+                                      : "border border-slate-300 bg-white text-transparent"
+                                }`}
+                                aria-hidden
+                              >
+                                ✓
+                              </span>
+                              <span className="min-w-0 flex-1 text-[13px] leading-snug">{l.title}</span>
+                              <span
+                                title={t(`kind${l.kind}`)}
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] ${
+                                  active ? "bg-white/15 text-amber-200" : `${kindStyle.badge} ring-1`
+                                }`}
+                                aria-hidden
+                              >
+                                {kindStyle.icon}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
           </nav>
           </div>
 
           {lesson && (
-            <article ref={articleRef} className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
-              <p className="text-xs font-bold uppercase tracking-wider text-amber-700">{t(`kind${lesson.kind}`)}</p>
-              <h2 className="mb-5 mt-1 font-[family-name:var(--font-display)] text-2xl font-bold text-slate-900">{lesson.title}</h2>
+            <article ref={articleRef} className="scroll-mt-24 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm md:p-8">
+              <div className="mb-5 border-b border-slate-100 pb-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ring-1 ${KIND_STYLE[lesson.kind].badge}`}>
+                    <span aria-hidden>{KIND_STYLE[lesson.kind].icon}</span>
+                    {t(`kind${lesson.kind}`)}
+                  </span>
+                  {lessonIndex >= 0 && (
+                    <span className="text-xs font-medium text-slate-400">
+                      {t("lessonPosition", { current: lessonIndex + 1, total: lessons.length })}
+                    </span>
+                  )}
+                  {lesson.kind === "TEXT" && lesson.content_text && (
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
+                      ~{Math.max(1, Math.round(lesson.content_text.trim().split(/\s+/).length / 180))} min
+                    </span>
+                  )}
+                </div>
+                <h2 className="mt-2 font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight text-slate-900 md:text-[1.7rem]">{lesson.title}</h2>
+              </div>
 
-              {lesson.kind === "TEXT" && <LessonText text={lesson.content_text} />}
+              {lesson.kind === "TEXT" && (
+                <div className="max-w-prose">
+                  <LessonText text={lesson.content_text} />
+                </div>
+              )}
 
               {lesson.kind === "VIDEO" && (
                 <>
-                  <div className="overflow-hidden rounded-xl shadow-lg">
+                  <div className="overflow-hidden rounded-2xl bg-slate-950 p-1 shadow-xl ring-1 ring-slate-900/10">
                     <LessonVideo title={lesson.title} fileUrl={lesson.video_file_url} url={lesson.video_url} completed={lesson.completed} onEnded={videoFinished} />
                   </div>
                   {videoLink && (
-                    <p className="mt-3 break-all rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                      🔗 {t("videoSource")}: <a href={videoLink} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--navy)] underline">{videoLink}</a>
-                    </p>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2 text-xs text-slate-600">
+                      <span className="font-medium text-slate-500">{t("videoSource")}</span>
+                      <a href={videoLink} target="_blank" rel="noopener noreferrer" className="max-w-full truncate font-semibold text-[var(--navy)] hover:underline">
+                        {videoLink} ↗
+                      </a>
+                    </div>
                   )}
-                  {lesson.content_text && <LessonText text={lesson.content_text} className="mt-4" />}
+                  {lesson.content_text && (
+                    <div className="mt-6 max-w-prose">
+                      <LessonText text={lesson.content_text} />
+                    </div>
+                  )}
                 </>
               )}
 
               {lesson.kind === "PDF" && (
                 <>
-                  {lesson.content_text && <LessonText text={lesson.content_text} className="mb-4" />}
+                  {lesson.content_text && (
+                    <div className="mb-5 max-w-prose">
+                      <LessonText text={lesson.content_text} />
+                    </div>
+                  )}
                   {/* Phone browsers don't reliably show a PDF inside the page: they get a button to their PDF viewer. */}
                   <a
                     href={lesson.pdf_url}
@@ -377,14 +529,21 @@ export default function CoursePlayer({ programId }: { programId: string }) {
                     rel="noopener noreferrer"
                     className="flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 transition hover:bg-slate-100 md:hidden"
                   >
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-50 text-2xl" aria-hidden>📄</span>
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-2xl" aria-hidden>📄</span>
                     <span className="flex-1">
                       <span className="block font-bold text-[var(--navy)]">{t("openPdfMobile")}</span>
                       <span className="block text-xs text-slate-500">{t("openPdfMobileHint")}</span>
                     </span>
                   </a>
-                  <iframe src={lesson.pdf_url} title={lesson.title} className="hidden h-[34rem] w-full rounded-xl border border-slate-200 md:block" />
-                  <a href={lesson.pdf_url} target="_blank" rel="noopener noreferrer" className="mt-3 hidden text-sm font-semibold text-[var(--navy)] underline md:inline-block">{t("openPdf")}</a>
+                  <div className="hidden overflow-hidden rounded-2xl border border-slate-200 shadow-sm md:block">
+                    <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+                      <span className="font-semibold text-slate-700">📄 {lesson.title}</span>
+                      <a href={lesson.pdf_url} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--navy)] hover:underline">
+                        {t("openPdf")} ↗
+                      </a>
+                    </div>
+                    <iframe src={lesson.pdf_url} title={lesson.title} className="h-[36rem] w-full bg-slate-100" />
+                  </div>
                 </>
               )}
 
@@ -519,11 +678,47 @@ export default function CoursePlayer({ programId }: { programId: string }) {
                     </div>
                   )}
                   {lesson.submission?.status !== "APPROVED" && !finished && (
-                    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
-                      <input type="file" accept="application/pdf" aria-label={t("choosePdf")} onChange={(e) => { setPdf(e.target.files?.[0] ?? null); setPdfError(""); }} className="text-sm" />
-                      <button onClick={submitAssignment} disabled={busy || !pdf} className="rounded-xl bg-[var(--navy)] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#25396a] disabled:opacity-50">
-                        {busy ? t("submitting") : lesson.submission ? t("resubmitPdf") : t("submitPdf")}
-                      </button>
+                    <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-5 transition hover:border-slate-400">
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                        <label className="flex cursor-pointer items-center gap-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-lg shadow-xs ring-1 ring-slate-200" aria-hidden>
+                            📎
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-slate-800">
+                              {pdf ? pdf.name : t("choosePdf")}
+                            </span>
+                            <span className="block text-xs text-slate-500">
+                              {pdf ? formatFileSize(pdf.size) : "PDF"}
+                            </span>
+                          </span>
+                          <input
+                            type="file"
+                            accept="application/pdf"
+                            aria-label={t("choosePdf")}
+                            onChange={(e) => { setPdf(e.target.files?.[0] ?? null); setPdfError(""); }}
+                            className="sr-only"
+                          />
+                        </label>
+                        <div className="flex items-center gap-2">
+                          {pdf && (
+                            <button
+                              type="button"
+                              onClick={() => { setPdf(null); setPdfError(""); }}
+                              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+                            >
+                              ✕
+                            </button>
+                          )}
+                          <button
+                            onClick={submitAssignment}
+                            disabled={busy || !pdf}
+                            className="rounded-xl bg-[var(--navy)] px-5 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#25396a] disabled:opacity-50"
+                          >
+                            {busy ? t("submitting") : lesson.submission ? t("resubmitPdf") : t("submitPdf")}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
                   {pdfError && <p role="alert" className="mt-2 text-sm text-red-600">{pdfError}</p>}
@@ -577,7 +772,9 @@ export default function CoursePlayer({ programId }: { programId: string }) {
         </div>
       )}
 
-      <CourseDiscussions programId={programId} lessons={lessons} currentLesson={lesson} />
+      <div className="pt-2">
+        <CourseDiscussions programId={programId} lessons={lessons} currentLesson={lesson} />
+      </div>
     </div>
   );
 }

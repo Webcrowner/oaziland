@@ -75,7 +75,7 @@ export default function VideoStudioPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
-      <Link href="/videos" className="text-xs font-bold text-slate-500 hover:text-slate-900">← {t("backToVideos")}</Link>
+      <Link href="/videos" className="inline-block py-3 text-xs font-bold text-slate-500 hover:text-slate-900">← {t("backToVideos")}</Link>
       <h1 className="mt-3 text-2xl font-extrabold text-slate-900">{t("studioTitle")}</h1>
       <p className="text-sm text-slate-500">{t("studioSubtitle")}</p>
 

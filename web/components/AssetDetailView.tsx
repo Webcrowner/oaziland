@@ -68,7 +68,7 @@ export default async function AssetDetailView(props: AssetDetailProps) {
 
   return (
     <main className="max-w-6xl mx-auto px-4 py-8">
-      <Link href={props.backHref} className="text-sm font-semibold text-[var(--navy)] hover:text-[var(--gold)] mb-4 inline-block">
+      <Link href={props.backHref} className="text-sm font-semibold text-[var(--navy)] hover:text-[var(--gold)] mb-2 inline-flex min-h-11 items-center">
         ← {props.backLabel}
       </Link>
 

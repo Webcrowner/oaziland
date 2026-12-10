@@ -5,22 +5,135 @@ from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from oaziland.permissions import IsAdminRole
 from trust_safety.audit import audit_note
-from .models import Faq, ContactMessage, SupportTicket, SupportTicketStatus
+from .models import Faq, ContactMessage, SupportTicket, SupportTicketStatus, Suggestion, SuggestionBoxSettings, SuggestionCategory
 from .serializers import (
-    AdminFaqSerializer, PublicFaqSerializer, AdminSupportTicketSerializer, AdminContactMessageSerializer,
+    AdminFaqSerializer, PublicFaqSerializer, AdminSupportTicketSerializer, AdminContactMessageSerializer, AdminSuggestionSerializer,
 )
+from . import suggestions as suggestion_box
 from .services import (
     submit_contact_message, support_ticket_queryset, tickets_awaiting_admin,
     respond_as_human_agent, resolve_ticket, reopen_ticket, MAX_SUPPORT_REPLY_LENGTH,
 )
 
 MAX_CONTACT_MESSAGE_LENGTH = 5000
+
+
+class SuggestionThrottle(UserRateThrottle):
+    scope = "suggestions"
+
+
+class SuggestionBoxView(APIView):
+    """The user side of the suggestion box. GET (public) says whether it is open and gives the wording in the
+    requested language (?lang=fr, default en). POST sends a suggestion: signed-in users only, refused while the
+    admin has the box switched off, and rate-limited."""
+
+    def get_permissions(self):
+        return [permissions.IsAuthenticated()] if self.request.method == "POST" else [permissions.AllowAny()]
+
+    def get_throttles(self):
+        return [*super().get_throttles(), SuggestionThrottle()] if self.request.method == "POST" else super().get_throttles()
+
+    @extend_schema(responses={200: dict})
+    def get(self, request):
+        return Response(suggestion_box.public_box(request.query_params.get("lang", "en")))
+
+    @extend_schema(request=dict, responses={201: dict, 400: dict, 403: dict})
+    def post(self, request):
+        language = request.query_params.get("lang", "en")
+        if not suggestion_box.is_enabled():
+            return Response({"detail": "The suggestion box is closed right now."}, status=status.HTTP_403_FORBIDDEN)
+        text = str(request.data.get("text") or "").strip()
+        category = request.data.get("category") or SuggestionCategory.IDEA
+        if category not in SuggestionCategory.values:
+            return Response({"category": f"Choose one of {SuggestionCategory.values}."}, status=status.HTTP_400_BAD_REQUEST)
+        if len(text) < suggestion_box.MIN_LENGTH:
+            return Response({"text": "Please write a little more."}, status=status.HTTP_400_BAD_REQUEST)
+        if len(text) > suggestion_box.MAX_LENGTH:
+            return Response({"text": f"Please keep it under {suggestion_box.MAX_LENGTH} characters."}, status=status.HTTP_400_BAD_REQUEST)
+        Suggestion.objects.create(user=request.user, category=category, text=text)
+        return Response({"detail": suggestion_box.public_box(language)["thank_you"]}, status=status.HTTP_201_CREATED)
+
+
+class AdminSuggestionBoxView(APIView):
+    """Admin control of the suggestion box: GET the switch and the wording, PATCH to turn it on or off or change any
+    of the title, message and thank-you texts (English and French). Sending a blank text restores the built-in one."""
+    permission_classes = [IsAdminRole]
+    TEXT_LIMITS = {"title": 200, "message": 1500, "thank_you": 300}
+
+    @extend_schema(responses={200: dict})
+    def get(self, request):
+        return Response(suggestion_box.admin_box())
+
+    @extend_schema(request=dict, responses={200: dict, 400: dict})
+    def patch(self, request):
+        fields = {"is_enabled": None, **{f"{f}_{lang}": limit for f, limit in self.TEXT_LIMITS.items() for lang in ("en", "fr")}}
+        unknown = [key for key in request.data if key not in fields and key != "enabled"]
+        if unknown:
+            return Response({"detail": f"Unknown setting: {', '.join(unknown)}."}, status=status.HTTP_400_BAD_REQUEST)
+        row = SuggestionBoxSettings.get_settings()
+        errors = {}
+        switch = request.data.get("enabled", request.data.get("is_enabled"))
+        if switch is not None:
+            if not isinstance(switch, bool):
+                errors["enabled"] = "Send true or false."
+            else:
+                row.is_enabled = switch
+        for field, limit in fields.items():
+            if limit is None or field not in request.data:
+                continue
+            value = request.data[field]
+            if not isinstance(value, str):
+                errors[field] = "Send text."
+            elif len(value.strip()) > limit:
+                errors[field] = f"Keep it under {limit} characters."
+            else:
+                setattr(row, field, value.strip())
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+        row.updated_by = request.user
+        row.save()
+        audit_note(request, target_type="suggestion_box", target_label="on" if row.is_enabled else "off")
+        return Response(suggestion_box.admin_box())
+
+
+class AdminSuggestionViewSet(viewsets.ReadOnlyModelViewSet):
+    """What users sent through the suggestion box, oldest first. ?resolved=0 (default) or ?resolved=1,
+    ?category=IDEA|PROBLEM|OTHER. Actions: resolve, reopen."""
+    serializer_class = AdminSuggestionSerializer
+    permission_classes = [IsAdminRole]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Suggestion.objects.none()
+        queryset = Suggestion.objects.select_related("user")
+        if self.action != "list":
+            return queryset
+        params = self.request.query_params
+        queryset = queryset.filter(resolved=params.get("resolved") == "1")
+        if params.get("category") in SuggestionCategory.values:
+            queryset = queryset.filter(category=params["category"])
+        return queryset.order_by("-created_at" if params.get("resolved") == "1" else "created_at")
+
+    def _set(self, request, resolved: bool):
+        suggestion = self.get_object()
+        audit_note(request, target_type="suggestion", target_label=f"{suggestion.user.username}: {suggestion.text[:60]}")
+        suggestion.resolved = resolved
+        suggestion.save(update_fields=["resolved"])
+        return Response(AdminSuggestionSerializer(suggestion).data)
+
+    @action(detail=True, methods=["post"])
+    def resolve(self, request, pk=None):
+        return self._set(request, True)
+
+    @action(detail=True, methods=["post"])
+    def reopen(self, request, pk=None):
+        return self._set(request, False)
 
 
 class PublicFaqListView(generics.ListAPIView):

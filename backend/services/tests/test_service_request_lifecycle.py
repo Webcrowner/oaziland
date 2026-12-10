@@ -11,6 +11,23 @@ from monetization.models import PlatformFeePolicy, TransactionCategory
 LOC = {"latitude": "3.8481234", "longitude": "11.5021234"}
 
 
+def _media(path):
+    """A file stored through Oaziland's own upload endpoint."""
+    from django.conf import settings
+    return f"{settings.BACKEND_BASE_URL.rstrip('/')}/media/{path}"
+
+
+def _photo(name="id.png", color="white"):
+    """A small real PNG, as an upload."""
+    import io
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), color).save(buffer, format="PNG")
+    return SimpleUploadedFile(name, buffer.getvalue(), content_type="image/png")
+
+
 def _client(user):
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {RefreshToken.for_user(user).access_token}")
@@ -226,16 +243,23 @@ def test_admin_cannot_verify_a_technician_without_credentials_and_directory_show
 
     assert _client(admin).post("/api/my-technician-documents/", {}).status_code == 405
     assert _client(User.objects.create(username="lc_not_tech", phone="+237699777113")).put(
-        "/api/my-technician-documents/", {"credential_urls": [], "portfolio_urls": []}, format="json").status_code == 403
+        "/api/my-technician-documents/", {"portfolio_urls": []}, format="json").status_code == 403
     saved = _client(tech).put("/api/my-technician-documents/", {
-        "credential_urls": ["https://example.com/cert.jpg"], "portfolio_urls": ["https://example.com/work.jpg"],
+        "portfolio_urls": [_media("technician-portfolio/work.jpg")],
     }, format="json")
     assert saved.status_code == 200
-    assert saved.data["credential_urls"] == ["https://example.com/cert.jpg"]
+    assert saved.data["portfolio_urls"] == [_media("technician-portfolio/work.jpg")]
+    assert _client(tech).put("/api/my-technician-documents/", {"portfolio_urls": ["https://example.com/work.jpg"]}, format="json").status_code == 400
+
+    # Verification needs a credential document, which is uploaded privately.
+    blocked = _client(admin).post(f"/api/admin/technicians/{profile.id}/verify/")
+    assert blocked.status_code == 400
+    assert _client(tech).post("/api/my-technician-credentials/", {"file": _photo()}, format="multipart").status_code == 201
 
     assert _client(admin).post(f"/api/admin/technicians/{profile.id}/verify/").status_code == 200
     listing = APIClient().get("/api/technicians/").data
-    assert listing[0]["portfolio_urls"] == ["https://example.com/work.jpg"]
+    assert listing[0]["portfolio_urls"] == [_media("technician-portfolio/work.jpg")]
+    TechnicianProfile.objects.get(user=tech).credential_files.all().delete()
 
 
 @pytest.mark.django_db

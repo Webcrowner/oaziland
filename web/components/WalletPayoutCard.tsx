@@ -345,7 +345,7 @@ export default function WalletPayoutCard({
                 key={t.key}
                 type="button"
                 onClick={() => setTab(t.key)}
-                className={`rounded-full px-4 py-1.5 text-xs font-bold transition cursor-pointer ${
+                className={`rounded-full px-4 py-2.5 text-xs font-bold transition cursor-pointer sm:py-1.5 ${
                   tab === t.key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
                 }`}
               >

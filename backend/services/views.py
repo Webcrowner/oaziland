@@ -9,6 +9,7 @@ from django.http import Http404
 import uuid
 from rest_framework import viewsets, permissions, status
 from rest_framework.views import APIView
+from rest_framework.parsers import MultiPartParser
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
@@ -41,6 +42,7 @@ from .services import (
     get_technician_availability, set_technician_availability, list_facility_contracts_for_user, log_facility_visit,
     NotAuthorizedForFacilityContractError, list_project_cases_for_user, link_technician_to_project,
     add_project_milestone, complete_project_milestone, NotAuthorizedForProjectCaseError,
+    notify_admins_of_technician_application,
 )
 from oaziland.permissions import IsKycVerified, IsAdminRole
 
@@ -522,8 +524,8 @@ class MyTechnicianProfileView(APIView):
 
 
 class MyTechnicianDocumentsView(APIView):
-    """A technician's own credential documents (reviewed by admins) and
-    public portfolio photos; both are full-replace lists of upload URLs."""
+    """A technician's public portfolio photos (a full-replace list of upload URLs). Credential documents are private:
+    see MyTechnicianCredentialsView."""
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(request=TechnicianDocumentsSerializer, responses={200: TechnicianProfileSerializer, 403: dict})
@@ -533,15 +535,71 @@ class MyTechnicianDocumentsView(APIView):
             return Response({"detail": "You have not registered as a technician yet."}, status=status.HTTP_403_FORBIDDEN)
         input_serializer = TechnicianDocumentsSerializer(data=request.data)
         input_serializer.is_valid(raise_exception=True)
-        profile.credential_urls = input_serializer.validated_data["credential_urls"]
         profile.portfolio_urls = input_serializer.validated_data["portfolio_urls"]
-        fields = ["credential_urls", "portfolio_urls"]
-        if not profile.is_verified and profile.rejection_reason:
-            # Resubmitting after a rejection puts the application back in the review queue.
-            profile.rejection_reason = ""
-            fields.append("rejection_reason")
-        profile.save(update_fields=fields)
+        profile.save(update_fields=["portfolio_urls"])
         return Response(TechnicianProfileSerializer(profile).data)
+
+
+class MyTechnicianCredentialsView(APIView):
+    """POST a photo of an ID card, diploma or licence: it is stored privately for admins to review. Adding one puts a
+    rejected application back in the review queue and tells the admins."""
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser]
+
+    def get_throttles(self):
+        from uploads.views import MediaUploadThrottle
+        return [*super().get_throttles(), MediaUploadThrottle()]
+
+    @extend_schema(request={"multipart/form-data": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}}}}, responses={201: TechnicianProfileSerializer, 400: dict, 403: dict})
+    def post(self, request):
+        from .credentials import CredentialError, add_credential
+        profile = getattr(request.user, "technician_profile", None)
+        if profile is None:
+            return Response({"detail": "You have not registered as a technician yet."}, status=status.HTTP_403_FORBIDDEN)
+        file = request.FILES.get("file")
+        if file is None:
+            return Response({"detail": "No file was provided."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            add_credential(profile, file)
+        except CredentialError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        if not profile.is_verified:
+            if profile.rejection_reason:
+                # Resubmitting after a rejection puts the application back in the review queue.
+                profile.rejection_reason = ""
+                profile.save(update_fields=["rejection_reason"])
+            notify_admins_of_technician_application(profile)
+        return Response(TechnicianProfileSerializer(profile).data, status=status.HTTP_201_CREATED)
+
+
+class MyTechnicianCredentialDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    @extend_schema(responses={200: TechnicianProfileSerializer, 404: dict})
+    def delete(self, request, credential_id):
+        from .credentials import remove_credential
+        profile = getattr(request.user, "technician_profile", None)
+        if profile is None or not remove_credential(profile, credential_id):
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        return Response(TechnicianProfileSerializer(profile).data)
+
+
+class TechnicianCredentialFileView(APIView):
+    """Shows one credential photo to whoever holds a valid signed link (given only to the technician and admins)."""
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(responses={200: bytes, 404: dict})
+    def get(self, request):
+        from django.http import FileResponse
+        from .credentials import credential_for_token
+        credential = credential_for_token(request.query_params.get("token", ""))
+        if credential is None:
+            return Response({"detail": "This link has expired. Reload the page to get a new one."}, status=status.HTTP_404_NOT_FOUND)
+        response = FileResponse(credential.file.open("rb"), content_type=credential.content_type)
+        response["Content-Disposition"] = 'inline; filename="document"'
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class AdminTechnicianViewSet(viewsets.ReadOnlyModelViewSet):
@@ -567,7 +625,8 @@ class AdminTechnicianViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"])
     def verify(self, request, pk=None):
         technician_profile = self.get_object()
-        if not technician_profile.credential_urls:
+        from .credentials import has_credentials
+        if not has_credentials(technician_profile):
             return Response({"detail": "This technician has not uploaded any credential documents yet."}, status=status.HTTP_400_BAD_REQUEST)
         try:
             verify_technician(technician_profile)

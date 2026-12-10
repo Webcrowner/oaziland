@@ -58,10 +58,24 @@ export default function ShareSheet({
     return (conversations ?? []).filter((c) => !needle || conversationName(c).toLowerCase().includes(needle));
   }, [conversations, filter]);
 
-  function track(channel: "WHATSAPP" | "IN_APP") {
+  function track(channel: "WHATSAPP" | "FACEBOOK" | "SMS" | "IN_APP") {
     const token = localStorage.getItem("access_token");
     if (!token) return;
     recordReelShare(post.id, channel, token).then((r) => onShared(post.id, r.share_count)).catch(() => undefined);
+  }
+
+  async function nativeShare() {
+    const url = videoShareUrl(locale, post.id);
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({ title: post.caption || "Oaziland Video", url });
+        track("IN_APP");
+        return;
+      } catch {
+        // User cancelled or native share unavailable; fall back to copy.
+      }
+    }
+    await copyLink();
   }
 
   async function copyLink() {
@@ -117,6 +131,10 @@ export default function ShareSheet({
 
   const whatsappHref = () =>
     `https://wa.me/?text=${encodeURIComponent(t("shareMessage", { link: videoShareUrl(locale, post.id) }))}`;
+  const facebookHref = () =>
+    `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(videoShareUrl(locale, post.id))}`;
+  const smsHref = () =>
+    `sms:?body=${encodeURIComponent(t("shareMessage", { link: videoShareUrl(locale, post.id) }))}`;
 
   return (
     <div className="absolute inset-0 z-40 flex items-end md:items-center md:justify-center">
@@ -132,16 +150,46 @@ export default function ShareSheet({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 p-4">
-          <button type="button" onClick={copyLink} className="flex items-center justify-center gap-2 rounded-2xl bg-slate-100 px-3 py-3 text-sm font-bold hover:bg-slate-200">
-            <IconCopy size={18} /> {copied ? t("linkCopied") : t("copyLink")}
-          </button>
+        <div className="grid grid-cols-5 gap-2 px-4 py-4 text-center">
           <a
             href={whatsappHref()} target="_blank" rel="noopener noreferrer" onClick={() => track("WHATSAPP")}
-            className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-3 py-3 text-sm font-bold text-white hover:bg-emerald-600"
+            className="flex flex-col items-center gap-1.5 text-[11px] font-semibold text-slate-700"
           >
-            <IconWhatsApp size={18} /> {t("shareWhatsapp")}
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 text-white shadow-sm transition hover:bg-emerald-600">
+              <IconWhatsApp size={20} />
+            </span>
+            <span className="truncate max-w-full">{t("shareWhatsapp")}</span>
           </a>
+          <a
+            href={facebookHref()} target="_blank" rel="noopener noreferrer" onClick={() => track("FACEBOOK")}
+            className="flex flex-col items-center gap-1.5 text-[11px] font-semibold text-slate-700"
+          >
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-base font-black text-white shadow-sm transition hover:bg-blue-700">
+              f
+            </span>
+            <span>Facebook</span>
+          </a>
+          <a
+            href={smsHref()} onClick={() => track("SMS")}
+            className="flex flex-col items-center gap-1.5 text-[11px] font-semibold text-slate-700"
+          >
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-500 text-white shadow-sm transition hover:bg-sky-600">
+              <IconMessageCircle size={20} />
+            </span>
+            <span>SMS</span>
+          </a>
+          <button type="button" onClick={copyLink} className="flex flex-col items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-800 shadow-sm transition hover:bg-slate-200">
+              <IconCopy size={19} />
+            </span>
+            <span className="truncate max-w-full">{copied ? t("linkCopied") : t("copyLink")}</span>
+          </button>
+          <button type="button" onClick={nativeShare} className="flex flex-col items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-400 text-base font-black text-slate-900 shadow-sm transition hover:bg-amber-300">
+              ↗
+            </span>
+            <span>Share</span>
+          </button>
         </div>
 
         <div className="px-4 pb-4">

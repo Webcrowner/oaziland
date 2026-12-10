@@ -118,7 +118,7 @@ export default function EditListingPage() {
 
   return (
     <main className="max-w-3xl mx-auto px-4 py-8">
-      <Link href={`/listing/${id}`} className="text-sm font-semibold text-[var(--navy)] hover:text-[var(--gold)] mb-4 inline-block">
+      <Link href={`/listing/${id}`} className="text-sm font-semibold text-[var(--navy)] hover:text-[var(--gold)] mb-2 inline-flex min-h-11 items-center">
         ← {t("backToListing")}
       </Link>
       <h1 className="text-2xl font-bold text-[var(--navy)] mb-1">{t("title")}</h1>

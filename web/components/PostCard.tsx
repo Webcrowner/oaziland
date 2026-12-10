@@ -187,7 +187,7 @@ export default function PostCard({ post, onDeleted, onTagClick, onUnsaved, onFol
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <Link href={`/user/${post.author}`} className="truncate text-sm font-black text-slate-900 hover:underline">{post.author_name}</Link>
+              <Link href={`/user/${post.author}`} className="inline-block truncate py-1.5 text-sm font-black text-slate-900 hover:underline sm:py-0">{post.author_name}</Link>
               {post.is_verified_creator && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2 py-0.5 text-[11px] font-bold text-white">
                   <IconCheckCircle size={11} /> {t("verifiedBadge")}
@@ -210,7 +210,7 @@ export default function PostCard({ post, onDeleted, onTagClick, onUnsaved, onFol
           {!post.is_mine && (
             <button
               type="button" onClick={handleToggleFollow} disabled={busy} aria-pressed={post.is_following_author}
-              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors disabled:opacity-60 ${post.is_following_author ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50" : "border-slate-900 bg-slate-900 text-white hover:bg-slate-800"}`}
+              className={`shrink-0 rounded-full border px-3.5 py-2.5 text-xs font-bold transition-colors sm:py-1.5 disabled:opacity-60 ${post.is_following_author ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50" : "border-slate-900 bg-slate-900 text-white hover:bg-slate-800"}`}
             >
               {post.is_following_author ? t("followingAuthor") : t("followAuthor")}
             </button>
@@ -219,7 +219,7 @@ export default function PostCard({ post, onDeleted, onTagClick, onUnsaved, onFol
         {post.linked_listing_id && (
           <Link
             href={`/listing/${post.linked_listing_id}`}
-            className="mb-3 inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100"
+            className="mb-3 inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100 sm:min-h-0"
           >
             <IconHome size={14} /> {t("realEstateBadge")}
           </Link>
@@ -245,7 +245,7 @@ export default function PostCard({ post, onDeleted, onTagClick, onUnsaved, onFol
         {!editing && tagNames.length > 0 && (
           <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm font-semibold text-amber-700">
             {tagNames.map((tag) => (
-              <button key={tag} type="button" onClick={() => onTagClick?.(tag)} className="cursor-pointer hover:underline">
+              <button key={tag} type="button" onClick={() => onTagClick?.(tag)} className="cursor-pointer py-1.5 hover:underline">
                 #{tag}
               </button>
             ))}
@@ -284,26 +284,26 @@ export default function PostCard({ post, onDeleted, onTagClick, onUnsaved, onFol
         <div className="flex items-center gap-3">
           <button
             type="button" onClick={() => setShowComments((v) => !v)} aria-expanded={showComments}
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 sm:min-h-0 sm:py-1.5"
           >
             <IconMessageCircle size={16} /> {t("comments", { count: commentCount })}
           </button>
           <button
             type="button" onClick={handleToggleSave} disabled={busy} aria-pressed={saved}
-            className={`rounded-full px-3 py-1.5 text-sm font-semibold transition-colors hover:bg-slate-100 disabled:opacity-60 ${saved ? "text-amber-700" : "text-slate-600"}`}
+            className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors hover:bg-slate-100 disabled:opacity-60 sm:min-h-0 sm:py-1.5 ${saved ? "text-amber-700" : "text-slate-600"}`}
           >
             {saved ? t("savedPost") : t("savePost")}
           </button>
-          <button type="button" onClick={handleShare} className="rounded-full px-3 py-1.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100">{t("share")}</button>
+          <button type="button" onClick={handleShare} className="min-h-11 rounded-full px-3 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 sm:min-h-0 sm:py-1.5">{t("share")}</button>
           {post.is_mine ? (
             <>
-              {!editing && <button type="button" onClick={startEditing} className="text-xs font-semibold text-slate-600 hover:underline">{t("editPost")}</button>}
-              <button type="button" onClick={handleDeletePost} className="text-xs font-semibold text-red-600 hover:underline">{t("deletePost")}</button>
+              {!editing && <button type="button" onClick={startEditing}               className="min-h-11 text-xs font-semibold text-slate-600 hover:underline sm:min-h-0">{t("editPost")}</button>}
+                            <button type="button" onClick={handleDeletePost} className="min-h-11 text-xs font-semibold text-red-600 hover:underline sm:min-h-0">{t("deletePost")}</button>
             </>
           ) : reported ? (
             <span className="text-xs text-slate-400">{t("reportSent")}</span>
           ) : (
-            <button type="button" onClick={() => setReporting((v) => !v)} className="text-xs font-semibold text-slate-400 hover:text-red-600">{t("report")}</button>
+            <button type="button" onClick={() => setReporting((v) => !v)} className="min-h-11 text-xs font-semibold text-slate-400 hover:text-red-600 sm:min-h-0">{t("report")}</button>
           )}
         </div>
       </div>

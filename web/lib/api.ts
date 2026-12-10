@@ -2337,7 +2337,7 @@ export async function getMfaStatus(accessToken: string): Promise<{ mfa_enabled: 
 }
 
 /** What the platform offers right now: admins can switch chat translation, SMS and email off. */
-export interface PublicFeatures { chat_translation: boolean; sms: boolean; email: boolean }
+export interface PublicFeatures { chat_translation: boolean; sms: boolean; email: boolean; suggestion_box: boolean }
 
 /** Errs on the side of hiding translation (the paid feature) and showing the free channels when the server can't be reached. */
 export async function getPublicFeatures(): Promise<PublicFeatures> {
@@ -2346,7 +2346,7 @@ export async function getPublicFeatures(): Promise<PublicFeatures> {
     if (!res.ok) throw new Error("features");
     return await res.json();
   } catch {
-    return { chat_translation: false, sms: true, email: true };
+    return { chat_translation: false, sms: true, email: true, suggestion_box: false };
   }
 }
 
@@ -2746,11 +2746,13 @@ export interface CourseReviews {
   results: CourseReviewItem[];
   my_review: CourseReviewItem | null;
   can_review: boolean;
+  /** Platform admins only: may remove other learners' reviews. */
+  can_moderate?: boolean;
   cannot_review_reason: "" | "sign_in" | "own_course" | "not_enrolled" | "not_started";
 }
 
-async function courseReviewsRequest(id: string, token: string | null, init: RequestInit = {}): Promise<CourseReviews> {
-  const res = await fetch(`${API_BASE_URL}/api/trainings/${id}/reviews/`, {
+async function courseReviewsRequest(id: string, token: string | null, init: RequestInit = {}, query = ""): Promise<CourseReviews> {
+  const res = await fetch(`${API_BASE_URL}/api/trainings/${id}/reviews/${query}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
@@ -2762,6 +2764,9 @@ export const getCourseReviews = (id: string, token: string | null) => courseRevi
 export const saveCourseReview = (id: string, score: number, text: string, token: string) =>
   courseReviewsRequest(id, token, { method: "POST", body: JSON.stringify({ score, text }) });
 export const deleteCourseReview = (id: string, token: string) => courseReviewsRequest(id, token, { method: "DELETE" });
+/** Admin moderation: removes another learner's review. */
+export const removeCourseReview = (id: string, reviewId: string, token: string) =>
+  courseReviewsRequest(id, token, { method: "DELETE" }, `?review=${encodeURIComponent(reviewId)}`);
 
 export interface DiscussionPost {
   id: string;
@@ -4072,6 +4077,7 @@ export interface AdminConsoleSummary {
   support_tickets_awaiting?: number;
   /** Contact-form messages nobody has marked as handled. */
   open_contact_messages?: number;
+  open_suggestions?: number;
   ai_flags_pending?: number;
   pending_area_suggestions?: number;
   courses_awaiting_review?: number;
@@ -4553,6 +4559,80 @@ export async function listAdminContactMessages(resolved: boolean, accessToken: s
 
 export async function setAdminContactMessageResolved(id: string, resolved: boolean, accessToken: string) {
   return fetch(`${API_BASE_URL}/api/admin/contact-messages/${id}/${resolved ? "resolve" : "reopen"}/`, { method: "POST", headers: adminHeaders(accessToken) });
+}
+
+// Suggestion box: admins switch it on or off, rewrite its wording and read what users sent.
+export type SuggestionCategory = "IDEA" | "PROBLEM" | "OTHER";
+
+export interface AdminSuggestionBox {
+  enabled: boolean;
+  title_en: string; title_fr: string;
+  message_en: string; message_fr: string;
+  thank_you_en: string; thank_you_fr: string;
+  /** The built-in wording used for any text left blank. */
+  defaults: Record<"title" | "message" | "thank_you", { en: string; fr: string }>;
+  open_count: number;
+  updated_at: string;
+}
+export type AdminSuggestionBoxChanges = Partial<Pick<AdminSuggestionBox, "enabled" | "title_en" | "title_fr" | "message_en" | "message_fr" | "thank_you_en" | "thank_you_fr">>;
+
+export interface AdminSuggestion {
+  id: string;
+  category: SuggestionCategory;
+  text: string;
+  resolved: boolean;
+  created_at: string;
+  user_id: string;
+  user_name: string;
+  user_phone: string;
+}
+
+export async function getAdminSuggestionBox(accessToken: string): Promise<AdminSuggestionBox> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/suggestion-box/`, { headers: adminHeaders(accessToken), cache: "no-store" });
+  if (!res.ok) throw new Error("Could not load the suggestion box settings");
+  return res.json();
+}
+
+export async function updateAdminSuggestionBox(changes: AdminSuggestionBoxChanges, accessToken: string): Promise<AdminSuggestionBox> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/suggestion-box/`, {
+    method: "PATCH",
+    headers: { ...adminHeaders(accessToken), "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || Object.values(data).flat()[0] as string || "Could not save the change");
+  return data;
+}
+
+export async function listAdminSuggestions(resolved: boolean, accessToken: string): Promise<{ count: number; results: AdminSuggestion[] }> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/suggestions/?resolved=${resolved ? 1 : 0}`, { headers: adminHeaders(accessToken), cache: "no-store" });
+  if (!res.ok) throw new Error(`Suggestions fetch failed: ${res.status}`);
+  return res.json();
+}
+
+export async function setAdminSuggestionResolved(id: string, resolved: boolean, accessToken: string) {
+  return fetch(`${API_BASE_URL}/api/admin/suggestions/${id}/${resolved ? "resolve" : "reopen"}/`, { method: "POST", headers: adminHeaders(accessToken) });
+}
+
+/** What users see: whether the box is open and its wording in their language. */
+export interface SuggestionBoxInfo { enabled: boolean; title: string; message: string; thank_you: string }
+
+export async function getSuggestionBox(lang: string): Promise<SuggestionBoxInfo> {
+  const res = await fetch(`${API_BASE_URL}/api/suggestion-box/?lang=${encodeURIComponent(lang)}`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Could not load the suggestion box");
+  return res.json();
+}
+
+/** Sends a suggestion; resolves with the admin's thank-you text. Throws with the server's reason when refused. */
+export async function sendSuggestion(text: string, category: SuggestionCategory, lang: string, accessToken: string): Promise<string> {
+  const res = await fetch(`${API_BASE_URL}/api/suggestion-box/?lang=${encodeURIComponent(lang)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ text, category }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.detail || (Object.values(data).flat()[0] as string) || "Could not send"), { status: res.status });
+  return data.detail;
 }
 
 export interface VisitorBreakdownRow {
@@ -6451,6 +6531,7 @@ interface BaseMarketplaceListing {
   /** What one unit costs right now: the sale price while a sale runs, else the normal price. */
   current_price_xaf?: string;
   seller_on_vacation?: boolean;
+  auction?: MarketplaceAuction | null;
 }
 
 /** Views, saves and chats on one of the caller's own listings (from the /mine/ lists). */
@@ -8830,18 +8911,44 @@ export interface TechnicianProfileItem {
   is_verified: boolean;
   rejection_reason: string;
   credential_urls: string[];
+  /** The technician's private credential photos: short-lived signed links, each with an id so it can be removed. */
+  credentials: { id: string; url: string }[];
   portfolio_urls: string[];
   created_at: string;
 }
 
-export async function saveTechnicianDocuments(credentialUrls: string[], portfolioUrls: string[], accessToken: string): Promise<TechnicianProfileItem> {
+export async function saveTechnicianDocuments(portfolioUrls: string[], accessToken: string): Promise<TechnicianProfileItem> {
   const res = await fetch(`${API_BASE_URL}/api/my-technician-documents/`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-    body: JSON.stringify({ credential_urls: credentialUrls, portfolio_urls: portfolioUrls }),
+    body: JSON.stringify({ portfolio_urls: portfolioUrls }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.detail || "Could not save documents");
+  return data;
+}
+
+/** Keeps a photo of an ID, diploma or licence privately for the review team (JPG, PNG or WebP). */
+export async function addTechnicianCredential(file: File, accessToken: string): Promise<TechnicianProfileItem> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE_URL}/api/my-technician-credentials/`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not upload this document");
+  return data;
+}
+
+export async function removeTechnicianCredential(credentialId: string, accessToken: string): Promise<TechnicianProfileItem> {
+  const res = await fetch(`${API_BASE_URL}/api/my-technician-credentials/${credentialId}/`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not remove this document");
   return data;
 }
 
@@ -9032,4 +9139,107 @@ export async function getMyReferrals(accessToken: string): Promise<MyReferralsSu
   const res = await fetch(`${API_BASE_URL}/api/my-referrals/`, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!res.ok) throw new Error("Could not load your referrals");
   return res.json();
+}
+
+export interface MarketplaceAuction {
+  id: string;
+  listing: string;
+  starting_bid_xaf: string;
+  min_increment_xaf: string;
+  highest_bid_xaf: string | null;
+  minimum_next_bid_xaf: string;
+  bid_count: number;
+  starts_at: string;
+  ends_at: string;
+  anti_snipe_seconds: number;
+  status: "SCHEDULED" | "LIVE" | "ENDED" | "WON_UNPAID" | "SETTLED" | "CANCELLED";
+  is_live: boolean;
+  is_leading: boolean;
+  reserve_met: boolean;
+  pay_by: string | null;
+  created_at: string;
+}
+
+export interface MarketplaceBid {
+  id: string;
+  amount_xaf: string;
+  bidder_label: string;
+  is_you: boolean;
+  created_at: string;
+}
+
+export async function getAuction(auctionId: string, accessToken?: string): Promise<MarketplaceAuction> {
+  const headers: Record<string, string> = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  const res = await fetch(`${API_BASE_URL}/api/marketplace-auctions/${auctionId}/`, { headers });
+  if (!res.ok) throw new Error("Could not load auction");
+  return res.json();
+}
+
+export async function getAuctionBids(auctionId: string, accessToken?: string): Promise<{ results: MarketplaceBid[] }> {
+  const headers: Record<string, string> = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  const res = await fetch(`${API_BASE_URL}/api/marketplace-auctions/${auctionId}/bids/`, { headers });
+  if (!res.ok) throw new Error("Could not load bids");
+  return res.json();
+}
+
+export async function placeAuctionBid(
+  auctionId: string,
+  amountXaf: number,
+  accessToken: string,
+): Promise<{ auction: MarketplaceAuction; bid: MarketplaceBid }> {
+  const res = await fetch(`${API_BASE_URL}/api/marketplace-auctions/${auctionId}/bid/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ amount_xaf: amountXaf }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not place bid");
+  return data;
+}
+
+export async function createAuction(
+  payload: {
+    listing_id: string;
+    starting_bid_xaf: number;
+    min_increment_xaf?: number;
+    reserve_price_xaf?: number | null;
+    ends_at: string;
+  },
+  accessToken: string,
+): Promise<MarketplaceAuction> {
+  const res = await fetch(`${API_BASE_URL}/api/marketplace-auctions/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not create auction");
+  return data;
+}
+
+export async function cancelAuction(auctionId: string, accessToken: string): Promise<MarketplaceAuction> {
+  const res = await fetch(`${API_BASE_URL}/api/marketplace-auctions/${auctionId}/cancel/`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not cancel auction");
+  return data;
+}
+
+export async function checkoutAuction(
+  auctionId: string,
+  payload: { phone_number: string },
+  accessToken: string,
+): Promise<{ id: string; status: string; amount_xaf: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/marketplace-auctions/${auctionId}/checkout/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Could not complete auction checkout");
+  return data;
 }

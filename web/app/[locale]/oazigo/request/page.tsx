@@ -304,7 +304,7 @@ export default function OaziGoRequestPage() {
                     )}
                     {luggagePhotos.length < MAX_LUGGAGE_PHOTOS && (
                       <MediaUploader
-                        folder="luggage" accept="image/*" label={t("luggagePhotoAdd")}
+                        folder="luggage" accept="image/*" allowCamera label={t("luggagePhotoAdd")}
                         onUploaded={(result) => setLuggagePhotos((prev) => (prev.length < MAX_LUGGAGE_PHOTOS ? [...prev, result.url] : prev))}
                       />
                     )}

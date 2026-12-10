@@ -9,11 +9,12 @@ import {
   getAdminConsoleSummary, listAdminVerificationRequests, approveVerificationRequest, rejectVerificationRequest,
   listAdminContentReports, resolveContentReport,
   listAdminDisputeCases, respondToDispute, resolveDispute, listAdminSosRides, resolveAdminSosRide, listAdminDriverSos, resolveAdminDriverSos,
-  AdminConsoleSummary, AdminVerificationRequest, AdminContentReport, AdminDisputeCase, AdminSosRide, AdminDriverSos,
+  listAdminTechnicians, verifyAdminTechnician, reviewAdminTechnician,
+  AdminConsoleSummary, AdminVerificationRequest, AdminContentReport, AdminDisputeCase, AdminSosRide, AdminDriverSos, AdminTechnician,
 } from "../lib/api";
 
 type Props = NativeStackScreenProps<RootStackParamList, "AdminConsole">;
-type Tab = "summary" | "verifications" | "reports" | "disputes" | "sos";
+type Tab = "summary" | "verifications" | "technicians" | "reports" | "disputes" | "sos";
 
 /**
  * The mobile equivalent of the real admin console built on web this
@@ -30,6 +31,9 @@ export default function AdminConsoleScreen({ navigation }: Props) {
   const [disputes, setDisputes] = useState<AdminDisputeCase[]>([]);
   const [sosRides, setSosRides] = useState<AdminSosRide[]>([]);
   const [driverSos, setDriverSos] = useState<AdminDriverSos[]>([]);
+  const [pendingTechs, setPendingTechs] = useState<AdminTechnician[]>([]);
+  const [verifiedTechs, setVerifiedTechs] = useState<AdminTechnician[]>([]);
+  const [rejectedTechs, setRejectedTechs] = useState<AdminTechnician[]>([]);
   const seenSosRef = useRef<Set<string>>(new Set());
 
   const notifyNewDriverSos = useCallback((incoming: AdminDriverSos[]) => {
@@ -70,11 +74,17 @@ export default function AdminConsoleScreen({ navigation }: Props) {
         return;
       }
       try {
-        const [summaryData, verificationsData, reportsData, disputesData, sosData, driverSosData] = await Promise.all([
+        const [summaryData, verificationsData, reportsData, disputesData, sosData, driverSosData, pendingTechData, verifiedTechData, rejectedTechData] = await Promise.all([
           getAdminConsoleSummary(), listAdminVerificationRequests(), listAdminContentReports(), listAdminDisputeCases(),
           listAdminSosRides().catch(() => ({ count: 0, results: [] as AdminSosRide[] })),
           listAdminDriverSos().catch(() => ({ count: 0, results: [] as AdminDriverSos[] })),
+          listAdminTechnicians("pending").catch(() => ({ count: 0, results: [] as AdminTechnician[] })),
+          listAdminTechnicians("verified").catch(() => ({ count: 0, results: [] as AdminTechnician[] })),
+          listAdminTechnicians("rejected").catch(() => ({ count: 0, results: [] as AdminTechnician[] })),
         ]);
+        setPendingTechs(pendingTechData.results);
+        setVerifiedTechs(verifiedTechData.results);
+        setRejectedTechs(rejectedTechData.results);
         setSummary(summaryData);
         setVerifications(verificationsData.results);
         setReports(reportsData.results);
@@ -193,6 +203,7 @@ export default function AdminConsoleScreen({ navigation }: Props) {
         {([
           { key: "summary" as const, label: "Overview" },
           { key: "verifications" as const, label: `Verifications (${verifications.length})` },
+          { key: "technicians" as const, label: `Technicians (${pendingTechs.length})` },
           { key: "reports" as const, label: `Reports (${reports.length})` },
           { key: "disputes" as const, label: `Disputes (${disputes.length})` },
           { key: "sos" as const, label: `SOS (${sosRides.length + driverSos.length})` },
@@ -235,6 +246,25 @@ export default function AdminConsoleScreen({ navigation }: Props) {
             </View>
           </View>
         ))
+      )}
+
+      {tab === "technicians" && (
+        pendingTechs.length + verifiedTechs.length + rejectedTechs.length === 0 ? <Text style={styles.empty}>No technicians yet.</Text> : (
+          <>
+            {([
+              { title: "Waiting for review", list: pendingTechs, kind: "pending" as const },
+              { title: "Verified", list: verifiedTechs, kind: "verified" as const },
+              { title: "Rejected or revoked", list: rejectedTechs, kind: "rejected" as const },
+            ]).filter((group) => group.list.length > 0).map((group) => (
+              <View key={group.kind}>
+                <Text style={styles.sectionTitle}>{group.title}</Text>
+                {group.list.map((tech) => (
+                  <TechnicianCard key={tech.id} tech={tech} kind={group.kind} onChanged={loadAll} />
+                ))}
+              </View>
+            ))}
+          </>
+        )
       )}
 
       {tab === "reports" && (
@@ -324,6 +354,73 @@ export default function AdminConsoleScreen({ navigation }: Props) {
   );
 }
 
+/** One technician with the actions that fit their state; reject and revoke need a written reason the technician sees. */
+function TechnicianCard({ tech, kind, onChanged }: { tech: AdminTechnician; kind: "pending" | "verified" | "rejected"; onChanged: () => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function run(call: () => Promise<Response>) {
+    setBusy(true);
+    try {
+      const res = await call();
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const detail = body?.detail ?? (body?.reason?.[0] as string | undefined);
+        return Alert.alert("That action failed", detail || "Please try again.");
+      }
+      setReason("");
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const needsReason = kind !== "rejected";
+  const reasonReady = reason.trim().length >= 3;
+  const disabled = busy;
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>{tech.user_name}</Text>
+      <Text style={styles.cardSubtitle}>
+        {tech.specialties.map((s) => s.replaceAll("_", " ").toLowerCase()).join(", ") || "No specialties"}
+        {kind === "verified" ? ` · ★ ${tech.avg_rating}` : ""}
+      </Text>
+      {kind === "rejected" && !!tech.rejection_reason && <Text style={styles.cardSubtitle}>Reason: {tech.rejection_reason}</Text>}
+      {kind === "pending" && (
+        tech.credential_urls.length === 0
+          ? <Text style={[styles.cardSubtitle, { color: "#B91C1C" }]}>No credential documents uploaded yet.</Text>
+          : tech.credential_urls.map((url, index) => (
+            <TouchableOpacity key={url} onPress={() => void Linking.openURL(url)}>
+              <Text style={styles.link}>Credential {index + 1}</Text>
+            </TouchableOpacity>
+          ))
+      )}
+      {needsReason && (
+        <TextInput
+          style={styles.input} value={reason} onChangeText={setReason} multiline
+          placeholder={kind === "pending" ? "Reason (needed to reject)" : "Reason (needed to revoke)"}
+        />
+      )}
+      <View style={styles.actionRow}>
+        {kind !== "verified" && (
+          <TouchableOpacity style={[styles.approveButton, disabled && styles.disabled]} disabled={disabled} onPress={() => run(() => verifyAdminTechnician(tech.id))}>
+            <Text style={styles.actionButtonText}>Verify</Text>
+          </TouchableOpacity>
+        )}
+        {kind !== "rejected" && (
+          <TouchableOpacity
+            style={[styles.rejectButton, (disabled || !reasonReady) && styles.disabled]} disabled={disabled || !reasonReady}
+            onPress={() => run(() => reviewAdminTechnician(tech.id, kind === "pending" ? "reject" : "revoke", reason.trim()))}
+          >
+            <Text style={styles.actionButtonText}>{kind === "pending" ? "Reject" : "Revoke"}</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+}
+
 function ReportCard({ report, onResolve }: { report: AdminContentReport; onResolve: (actionTaken: string, issueStrike: boolean) => void }) {
   const [actionTaken, setActionTaken] = useState("");
   return (
@@ -361,6 +458,9 @@ const styles = StyleSheet.create({
   statLabel: { fontSize: 11, color: "#6B7280", marginBottom: 4 },
   statValue: { fontSize: 20, fontWeight: "bold", color: "#1B2A4A" },
   empty: { color: "#6B7280", textAlign: "center", marginTop: 20 },
+  sectionTitle: { fontSize: 12, fontWeight: "800", color: "#6B7280", textTransform: "uppercase", marginBottom: 8, marginTop: 6 },
+  link: { color: "#0369A1", fontSize: 12, textDecorationLine: "underline", paddingVertical: 4 },
+  disabled: { opacity: 0.45 },
   card: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#E5E7EB", borderRadius: 10, padding: 14, marginBottom: 10 },
   cardTitle: { fontSize: 14, fontWeight: "700", color: "#1B2A4A" },
   cardSubtitle: { fontSize: 12, color: "#6B7280", marginTop: 2, marginBottom: 8 },

@@ -241,7 +241,7 @@ export default function CarListingForm({ editId }: { editId?: string }) {
     <main className="max-w-4xl mx-auto px-4 py-8">
       <PageHeader
         title={editId ? t("editTitle") : tm("listACar")} subtitle={t("formSubtitle")}
-        action={<Link href={editId ? `/marketplace/cars/${editId}` : "/marketplace/cars"} className="text-sm font-semibold text-[var(--navy)] underline">{tm("cancel")}</Link>}
+        action={<Link href={editId ? `/marketplace/cars/${editId}` : "/marketplace/cars"} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--navy)] underline">{tm("cancel")}</Link>}
       />
       {!editId && <SellGateNotice gate={gate} />}
 

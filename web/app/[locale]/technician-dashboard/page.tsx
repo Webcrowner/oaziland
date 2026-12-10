@@ -32,9 +32,10 @@ export default function TechnicianDashboardPage() {
   const labels = useTasklnLabels();
   const locale = useLocale();
   const [data, setData] = useState<TechnicianDashboardData | null>(null);
-  const [status, setStatus] = useState<"loading" | "signedOut" | "ready">("loading");
+  const [status, setStatus] = useState<"loading" | "signedOut" | "ready" | "error">("loading");
   const [availableDays, setAvailableDays] = useState<Set<number>>(new Set());
   const [savingAvailability, setSavingAvailability] = useState(false);
+  const [availabilityState, setAvailabilityState] = useState<"idle" | "saved" | "error">("idle");
   const [locationStatus, setLocationStatus] = useState<"idle" | "sharing" | "shared" | "error">("idle");
   const [facilityContracts, setFacilityContracts] = useState<FacilityContractItem[]>([]);
   const [projectCases, setProjectCases] = useState<ProjectCaseItem[]>([]);
@@ -66,7 +67,7 @@ export default function TechnicianDashboardPage() {
         setProjectCases(projectData.results);
         setStatus("ready");
       })
-      .catch(() => setStatus("ready"));
+      .catch(() => setStatus("error"));
   }, []);
 
   useEffect(() => {
@@ -90,6 +91,7 @@ export default function TechnicianDashboardPage() {
   }
 
   function toggleDay(day: number) {
+    setAvailabilityState("idle");
     setAvailableDays((prev) => {
       const next = new Set(prev);
       if (next.has(day)) next.delete(day);
@@ -102,11 +104,15 @@ export default function TechnicianDashboardPage() {
     const token = localStorage.getItem("access_token");
     if (!token) return;
     setSavingAvailability(true);
+    setAvailabilityState("idle");
     try {
       const slots: TechnicianAvailabilitySlotItem[] = Array.from(availableDays).map((day) => ({
         day_of_week: day, start_time: "00:00:00", end_time: "23:59:00",
       }));
       await setMyTechnicianAvailability(slots, token);
+      setAvailabilityState("saved");
+    } catch {
+      setAvailabilityState("error");
     } finally {
       setSavingAvailability(false);
     }
@@ -145,6 +151,28 @@ export default function TechnicianDashboardPage() {
     );
   }
 
+  if (status === "error") {
+    return (
+      <DashboardLayout
+        currentRole="technician"
+        activeHref="/technician-dashboard"
+        title={t("title")}
+        subtitle={t("subtitle")}
+      >
+        <div role="alert" className="bg-white border border-red-100 rounded-3xl p-8 text-center max-w-md mx-auto">
+          <p className="text-red-700 mb-4 font-semibold text-sm">{t("loadFailed")}</p>
+          <button
+            type="button"
+            onClick={() => { setStatus("loading"); load(); }}
+            className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-amber-300 hover:bg-slate-800 cursor-pointer"
+          >
+            {t("retry")}
+          </button>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   if (status === "loading" || !data) {
     return (
       <DashboardLayout
@@ -173,7 +201,7 @@ export default function TechnicianDashboardPage() {
       activeHref="/technician-dashboard"
       title={t("title")}
       subtitle={t("subtitle")}
-      badge={t("badgeVetted")}
+      badge={technicianProfile?.is_verified ? t("badgeVetted") : undefined}
       action={
         <div className="flex items-center gap-2">
           {userId && (
@@ -304,6 +332,8 @@ export default function TechnicianDashboardPage() {
           >
             {savingAvailability ? t("saving") : t("saveAvailability")}
           </button>
+          {availabilityState === "saved" && <p role="status" className="mt-3 text-sm font-semibold text-emerald-700">{t("availabilitySaved")}</p>}
+          {availabilityState === "error" && <p role="alert" className="mt-3 text-sm text-red-700">{t("availabilityError")}</p>}
         </Panel>
 
         {/* Facility contracts — docs/01 §2.4's recurring facility

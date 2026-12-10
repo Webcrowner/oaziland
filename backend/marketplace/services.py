@@ -23,8 +23,8 @@ LISTING_ORDERINGS = {
     "price_desc": ("-price_xaf", "-created_at"),
     # Only valid together with a near_lat/near_lng point, which is what adds the distance_km column.
     "distance": ("distance_km", "-created_at"),
-    # Flash sales, the ones ending first. Only valid together with on_sale=1 (every row then has an end date).
-    "ending_soon": ("sale_ends_at", "-created_at"),
+    # Flash sales and live auctions, the ones ending first. Only valid together with on_sale=1.
+    "ending_soon": ("deal_ends_at", "-created_at"),
 }
 
 
@@ -93,10 +93,11 @@ def take_down_listing(listing_id) -> bool:
 
 def marketplace_listing_queryset(*, listing_class, filters: dict = None):
     """The filtered, ordered, still-lazy queryset behind every marketplace browse surface."""
-    from .models import AvailabilityStatus
+    from .models import AuctionStatus, AvailabilityStatus
 
     filters = filters or {}
     from django.db.models import Case, When, Value, IntegerField
+    from django.db.models.functions import Coalesce
     from django.utils import timezone
     from .engagement import expiry_cutoff
     queryset = listing_class.objects.filter(availability_status=AvailabilityStatus.AVAILABLE, renewed_at__gte=expiry_cutoff())
@@ -106,7 +107,16 @@ def marketplace_listing_queryset(*, listing_class, filters: dict = None):
         queryset = queryset.exclude(lister_user_id__in=on_vacation)
     if filters.get("on_sale"):
         now = timezone.now()
-        queryset = queryset.filter(sale_price_xaf__isnull=False, sale_ends_at__gt=now).filter(Q(sale_starts_at__isnull=True) | Q(sale_starts_at__lte=now))
+        flash_q = Q(sale_price_xaf__isnull=False, sale_ends_at__gt=now) & (Q(sale_starts_at__isnull=True) | Q(sale_starts_at__lte=now))
+        auction_q = Q(auction__status=AuctionStatus.LIVE, auction__ends_at__gt=now, auction__starts_at__lte=now)
+        deal_type = filters.get("deal_type")
+        if deal_type == "flash":
+            queryset = queryset.filter(flash_q)
+        elif deal_type == "auction":
+            queryset = queryset.filter(auction_q)
+        else:
+            queryset = queryset.filter(flash_q | auction_q)
+        queryset = queryset.annotate(deal_ends_at=Coalesce("auction__ends_at", "sale_ends_at"))
     queryset = queryset.annotate(
         boost_rank=Case(When(boosted_until__gt=timezone.now(), then=Value(0)), default=Value(1), output_field=IntegerField()),
     )
@@ -1329,7 +1339,8 @@ def _goods_delivery(listing, delivery: dict):
 
 
 def place_order(*, listing, buyer, lock_client, payment_gateway, phone_number: str, rental: dict = None,
-                offer_id=None, delivery: dict = None, quantity: int = 1, coupon_code: str = "", variant_id=None):
+                offer_id=None, delivery: dict = None, quantity: int = 1, coupon_code: str = "", variant_id=None,
+                auction=None):
     """Starts payment and reserves the listing until the provider confirms it by webhook. A car rented by the day
     needs `rental` (start_date, end_date, with_driver, delivery): only those days are reserved. offer_id pays the
     price agreed in an accepted offer; goods take a `delivery` choice (method, address) whose fee is added, may use
@@ -1358,11 +1369,19 @@ def place_order(*, listing, buyer, lock_client, payment_gateway, phone_number: s
 
     if listing.lister_user_id == buyer.id:
         raise OrderError("You cannot buy your own listing.")
+    active_auction = getattr(listing, "auction", None)
+    if auction is None and active_auction is not None and active_auction.status in ("LIVE", "WON_UNPAID"):
+        raise OrderError("This listing is currently in an auction.")
     holder = reserving_offer(listing)
     # Goods sell from stock, so an accepted offer keeps one unit for its buyer (see _place_goods_order), not the whole item.
     if holder is not None and holder.buyer_id != buyer.id and not isinstance(listing, GoodsListing):
         raise ListingNotAvailableError(f"This item is reserved for another buyer until {holder.pay_by:%d %b %H:%M}.")
-    price = offer.agreed_amount_xaf if offer is not None else listing.current_price_xaf()
+    if auction is not None:
+        price = auction.highest_bid_xaf
+    elif offer is not None:
+        price = offer.agreed_amount_xaf
+    else:
+        price = listing.current_price_xaf()
     method, delivery_fee, address = "", Decimal("0"), ""
     if coupon_code and not isinstance(listing, GoodsListing):
         raise OrderError("Coupons can only be used on goods.")
@@ -1613,6 +1632,9 @@ def confirm_marketplace_order_payment(*, booking):
         if updated and order.offer_id:
             from .models import MarketplaceOffer, OfferStatus
             MarketplaceOffer.objects.filter(pk=order.offer_id).update(status=OfferStatus.PAID)
+        if updated:
+            from .models import MarketplaceAuction, AuctionStatus
+            MarketplaceAuction.objects.filter(order=order).update(status=AuctionStatus.SETTLED)
         if updated and order.checkout_lead:
             from .cart import split_checkout
             siblings = split_checkout(order)

@@ -16,7 +16,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "MfaSetup">;
  */
 export default function MfaSetupScreen({ navigation }: Props) {
   const { t } = useI18n();
-  const [features, setFeatures] = useState<PublicFeatures>({ chat_translation: false, sms: true, email: true });
+  const [features, setFeatures] = useState<PublicFeatures>({ chat_translation: false, sms: true, email: true, suggestion_box: false });
   const [alreadyEnabled, setAlreadyEnabled] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [mfaType, setMfaType] = useState<"SMS_OTP" | "EMAIL_OTP">("SMS_OTP");

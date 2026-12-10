@@ -170,8 +170,17 @@ class TrainingProgramViewSet(viewsets.ReadOnlyModelViewSet):
                 save_review(program, request.user, score=request.data.get("score"), text=str(request.data.get("text", "")))
             except CourseReviewError as e:
                 return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        elif request.method == "DELETE" and not delete_review(program, request.user):
-            return Response(status=status.HTTP_404_NOT_FOUND)
+        elif request.method == "DELETE":
+            review_id = request.query_params.get("review")
+            if review_id:
+                from .course_reviews import remove_review_as_admin
+                from .course_services import is_platform_admin
+                if not is_platform_admin(request.user):
+                    return Response({"detail": "Only an administrator can remove another learner's review."}, status=status.HTTP_403_FORBIDDEN)
+                if not remove_review_as_admin(program, review_id):
+                    return Response(status=status.HTTP_404_NOT_FOUND)
+            elif not delete_review(program, request.user):
+                return Response(status=status.HTTP_404_NOT_FOUND)
         return Response(reviews_payload(program, request.user))
 
     @action(detail=True, methods=["get", "post"], permission_classes=[permissions.IsAuthenticated])

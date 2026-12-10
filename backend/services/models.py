@@ -4,9 +4,49 @@ Technician module is a deliberately narrower subset of Taskln (Glorentech's
 separate general workforce platform) — real-estate-relevant professions
 only, not Taskln's full open-ended profession list.
 """
+import logging
 import uuid
 from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
+
+
+def private_credential_storage():
+    """Technician credential documents (IDs, diplomas) live outside MEDIA_ROOT, which is publicly served, and are only
+    handed out through short-lived signed links given to the technician and to admins."""
+    return FileSystemStorage(location=settings.BASE_DIR / "private_media")
+
+
+def credential_file_path(instance, filename):
+    # A random name, so a file can never be found from a (public) user id or the original file name.
+    return f"technician_credentials/{uuid.uuid4().hex}"
+
+
+class TechnicianCredentialFile(models.Model):
+    """One private credential document (a photo of an ID card, diploma or licence) of a technician."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    profile = models.ForeignKey("identity.TechnicianProfile", on_delete=models.CASCADE, related_name="credential_files")
+    file = models.FileField(upload_to=credential_file_path, storage=private_credential_storage)
+    content_type = models.CharField(max_length=30)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "technician_credential_files"
+        ordering = ["uploaded_at"]
+
+
+@receiver(post_delete, sender=TechnicianCredentialFile)
+def _delete_credential_file_from_disk(sender, instance, **kwargs):
+    """Removing a document (or its technician) also removes the private file itself."""
+    if instance.file:
+        try:
+            instance.file.delete(save=False)
+        except OSError:
+            # The file is still open (e.g. being viewed on a platform that locks open files); the document is gone
+            # from the database either way, so don't fail the request over the leftover bytes.
+            logging.getLogger(__name__).warning("Could not remove credential file %s", instance.file.name)
 
 
 class ServiceCategory(models.TextChoices):

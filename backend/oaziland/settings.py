@@ -378,6 +378,8 @@ REST_FRAMEWORK = {
         # Each download is a server-side re-encode with the watermark (cached afterwards), so it is kept modest.
         'video_downloads': '30/hour',
         'comment_create': '120/hour',
+        # Suggestion box: enough for a few honest messages, not for flooding the admins' inbox.
+        'suggestions': '10/hour',
         'media_upload': '80/hour',
         'job_create': '20/hour',
         'job_apply': '30/hour',

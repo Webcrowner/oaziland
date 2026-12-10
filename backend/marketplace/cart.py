@@ -120,6 +120,9 @@ def set_item(*, user, listing, quantity: int, variant_id=None):
         raise OrderError("Only goods can be added to the cart.")
     if listing.lister_user_id == user.id:
         raise OrderError("You can't buy your own listing.")
+    auction = getattr(listing, "auction", None)
+    if auction is not None and auction.status in ("LIVE", "WON_UNPAID"):
+        raise OrderError("This item is in an auction and cannot be added to your cart.")
     try:
         quantity = int(quantity)
     except (TypeError, ValueError):

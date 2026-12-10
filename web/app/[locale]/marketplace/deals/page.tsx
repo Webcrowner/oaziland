@@ -1,4 +1,5 @@
 "use client";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { useMarketplaceFeed } from "@/lib/useMarketplaceListings";
@@ -8,12 +9,24 @@ import CartLink from "@/components/CartLink";
 import EmptyState from "@/components/ui/EmptyState";
 import Button from "@/components/ui/Button";
 
-const DEALS_QUERY = { on_sale: "1", ordering: "ending_soon" };
+type DealFilter = "all" | "flash" | "auction";
 
-/** Running flash sales, soonest-ending first. */
+const DEAL_TABS: { key: DealFilter; label: string }[] = [
+  { key: "all", label: "All Deals" },
+  { key: "flash", label: "⚡ Flash Sales" },
+  { key: "auction", label: "🔨 Live Auctions" },
+];
+
+/** Running flash sales & live auctions, soonest-ending first. */
 export default function MarketplaceDealsPage() {
   const t = useTranslations("MarketplaceDeals");
-  const { items, status, hasMore, loadingMore, loadMore, total, retry } = useMarketplaceFeed("all", DEALS_QUERY);
+  const [dealType, setDealType] = useState<DealFilter>("all");
+  const query = useMemo<Record<string, string>>(() => {
+    const base: Record<string, string> = { on_sale: "1", ordering: "ending_soon" };
+    if (dealType !== "all") base.deal_type = dealType;
+    return base;
+  }, [dealType]);
+  const { items, status, hasMore, loadingMore, loadMore, total, retry } = useMarketplaceFeed("all", query);
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 md:py-10">
@@ -24,6 +37,25 @@ export default function MarketplaceDealsPage() {
           <p className="max-w-xl text-sm text-slate-500 md:text-base">{t("subtitle")}</p>
         </div>
         <CartLink />
+      </div>
+
+      <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Deal types">
+        {DEAL_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={dealType === tab.key}
+            onClick={() => setDealType(tab.key)}
+            className={`rounded-full px-4 py-2 text-xs font-bold transition sm:text-sm ${
+              dealType === tab.key
+                ? "bg-[var(--navy)] text-white shadow-sm"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {status === "loading" ? (

@@ -633,7 +633,7 @@ export default function CourseEditor({ courseId }: { courseId: string }) {
           {canManageTeam && (
             <form onSubmit={(e) => { e.preventDefault(); act(async (tk) => { await assignCourseStaff(course.id, assign.identifier, assign.role, tk); setAssign({ ...assign, identifier: "" }); setStaff(await listCourseStaff(course.id, tk)); }); }} className="flex flex-wrap gap-2">
               <input required value={assign.identifier} onChange={(e) => setAssign({ ...assign, identifier: e.target.value })} placeholder={t("identifier")} aria-label={t("identifier")} className="min-w-0 flex-1 rounded border px-3 py-2 text-sm" />
-              <select value={assign.role} onChange={(e) => setAssign({ ...assign, role: e.target.value as "LECTURER" | "SUPERVISOR" })} aria-label="Role" className="rounded border px-3 py-2 text-sm">
+              <select value={assign.role} onChange={(e) => setAssign({ ...assign, role: e.target.value as "LECTURER" | "SUPERVISOR" })} aria-label={t("roleLabel")} className="rounded border px-3 py-2 text-sm">
                 <option value="LECTURER">{t("role_LECTURER")}</option>
                 <option value="SUPERVISOR">{t("role_SUPERVISOR")}</option>
               </select>

@@ -82,9 +82,8 @@ describe("Navbar", () => {
     expect(mocks.getMarketplaceCart).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", { name: "Messages" }).querySelector("img")?.getAttribute("src")).toContain("chat.png");
 
-    const profileBtn = await screen.findByRole("button", { name: "Awa Ndi" });
-    fireEvent.click(profileBtn);
-    expect(screen.getByRole("menuitem", { name: "My Account" })).toHaveAttribute("href", "/account");
+    const profileLink = await screen.findByRole("link", { name: "Awa Ndi" });
+    expect(profileLink).toHaveAttribute("href", "/account");
 
     await act(async () => {
       notifyCartChanged();

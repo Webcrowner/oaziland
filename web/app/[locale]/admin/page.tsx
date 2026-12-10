@@ -93,6 +93,7 @@ import AdminPayments from "@/components/admin/AdminPayments";
 import AdminRides from "@/components/admin/AdminRides";
 import AdminReturns from "@/components/admin/AdminReturns";
 import AdminFeatureSwitches from "@/components/admin/AdminFeatureSwitches";
+import AdminSuggestionBox from "@/components/admin/AdminSuggestionBox";
 import AdminVerificationQueue from "@/components/admin/AdminVerificationQueue";
 import AdminPrivacyRequests from "@/components/admin/AdminPrivacyRequests";
 import AdminAnalyticsPanel from "@/components/admin/AdminAnalyticsPanel";
@@ -173,6 +174,7 @@ const TABS = [
   "greetings",
   "features",
   "faqs",
+  "suggestions",
   "visitors",
   "privacy",
   "analytics",
@@ -288,6 +290,7 @@ export default function AdminConsolePage() {
   const [pendingDrivers, setPendingDrivers] = useState<DriverProfileItem[]>([]);
   const [pendingTechnicians, setPendingTechnicians] = useState<TechnicianProfileItem[]>([]);
   const [verifiedTechnicians, setVerifiedTechnicians] = useState<TechnicianProfileItem[]>([]);
+  const [rejectedTechnicians, setRejectedTechnicians] = useState<TechnicianProfileItem[]>([]);
   const [kycReviews, setKycReviews] = useState<AdminKycReviewItem[]>([]);
   const [reports, setReports] = useState<AdminContentReport[]>([]);
   const [disputes, setDisputes] = useState<AdminDisputeCase[]>([]);
@@ -523,6 +526,7 @@ export default function AdminConsolePage() {
         sosRidesData,
         rideIssuesData,
         driverSosData,
+        rejectedTechniciansData,
       ] = await Promise.all([
         getAdminConsoleSummary(token),
         soft(listAdminPendingPropertyListings(token)),
@@ -542,6 +546,7 @@ export default function AdminConsolePage() {
         soft(listAdminSosRides(token)),
         soft(listAdminRideIssues(token)),
         soft(listAdminDriverSos(token)),
+        soft(listTechniciansForAdmin(token, "rejected")),
       ]);
       setSummary(summaryData);
       if (propertiesData) setPendingProperties(propertiesData.results || []);
@@ -558,6 +563,7 @@ export default function AdminConsolePage() {
       if (greetingsData) setGreetingSettings(greetingsData);
       if (serviceDisputesData) setServiceDisputes(serviceDisputesData);
       if (verifiedTechniciansData) setVerifiedTechnicians(verifiedTechniciansData.results || []);
+      if (rejectedTechniciansData) setRejectedTechnicians(rejectedTechniciansData.results || []);
       if (sosRidesData) {
         const openSos = sosRidesData.results || [];
         setSosRides(openSos);
@@ -1127,6 +1133,7 @@ export default function AdminConsolePage() {
     greetings: IconSparkles,
     features: IconLock,
     faqs: IconMapPin,
+    suggestions: IconMessageCircle,
     audit: IconClock,
     visitors: IconEye,
     privacy: IconLock,
@@ -1164,6 +1171,7 @@ export default function AdminConsolePage() {
     { key: "greetings", label: t("tabGreetings") || "Celebratory Messages" },
     { key: "features", label: t("tabFeatures") },
     { key: "faqs", label: t("tabFaqs") },
+    { key: "suggestions", label: t("tabSuggestions"), count: summary.open_suggestions ?? 0 },
     { key: "certificates", label: t("tabCertificates") }, { key: "trainers", label: t("tabTrainers"), count: summary.courses_awaiting_review ?? 0 },
 
     { key: "visitors", label: t("tabVisitors") },
@@ -1191,6 +1199,7 @@ export default function AdminConsolePage() {
         { key: "greetings", label: t("tabGreetings") || "Celebratory Messages" },
         { key: "features", label: t("tabFeatures") },
         { key: "faqs", label: t("tabFaqs") },
+        { key: "suggestions", label: t("tabSuggestions"), count: summary.open_suggestions ?? 0 },
         { key: "certificates", label: t("tabCertificates") }, { key: "trainers", label: t("tabTrainers"), count: summary.courses_awaiting_review ?? 0 },
 
         { key: "visitors", label: t("tabVisitors") },
@@ -1253,6 +1262,7 @@ export default function AdminConsolePage() {
     supportCount +
     (summary.ai_flags_pending ?? 0) +
     (summary.pending_area_suggestions ?? 0) +
+    (summary.open_suggestions ?? 0) +
     (summary.flagged_users_count ?? 0);
 
   const bottomTabKeys: Tab[] = ["summary", "kyc", "reports", "disputes"];
@@ -1300,7 +1310,7 @@ export default function AdminConsolePage() {
           onClick={() => setNavOpen(true)}
           aria-expanded={navOpen}
           aria-label={t("openMenu")}
-          className="flex items-center gap-2.5 min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-sm"
+          className="flex items-center gap-2.5 min-w-0 min-h-11 px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-sm"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
             <path d="M4 7h16M4 12h16M4 17h16" />
@@ -1382,7 +1392,7 @@ export default function AdminConsolePage() {
             <button
               type="button"
               onClick={playSosAlertTone}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-red-700 border border-red-200 hover:bg-red-100 cursor-pointer"
+              className="px-3 py-2.5 sm:py-1.5 rounded-xl text-xs font-bold bg-white text-red-700 border border-red-200 hover:bg-red-100 cursor-pointer"
             >
               🔊 {t("sosTestSound")}
             </button>
@@ -1420,7 +1430,7 @@ export default function AdminConsolePage() {
             <button
               type="button"
               onClick={() => setNavOpen(false)}
-              className="lg:hidden shrink-0 self-end -mb-2 flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-400 hover:text-white hover:bg-slate-900"
+              className="lg:hidden shrink-0 self-end -mb-2 flex items-center gap-1.5 px-2.5 py-2.5 rounded-lg text-[11px] font-bold text-slate-400 hover:text-white hover:bg-slate-900"
             >
               <IconX size={14} />
               <span>{t("closeMenu")}</span>
@@ -1563,7 +1573,7 @@ export default function AdminConsolePage() {
                       type="button"
                       onClick={openDataAdmin}
                       title={t("dataAdminHint")}
-                      className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold text-slate-400 hover:text-amber-300 hover:bg-slate-900 transition-colors"
+                      className="flex-1 flex items-center justify-center gap-1.5 py-3 px-2 rounded-lg text-[11px] font-bold text-slate-400 hover:text-amber-300 hover:bg-slate-900 transition-colors"
                     >
                       <span>{t("djangoAdmin")}</span>
                       <IconArrowUpRight size={12} className="text-slate-500" />
@@ -1573,7 +1583,7 @@ export default function AdminConsolePage() {
                 )}
                 <Link
                   href="/"
-                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold text-slate-400 hover:text-amber-300 hover:bg-slate-900 transition-colors"
+                  className="flex-1 flex items-center justify-center gap-1.5 py-3 px-2 rounded-lg text-[11px] font-bold text-slate-400 hover:text-amber-300 hover:bg-slate-900 transition-colors"
                 >
                   <span>{t("publicPortal")}</span>
                   <IconChevronRight size={12} className="text-slate-500" />
@@ -1689,7 +1699,7 @@ export default function AdminConsolePage() {
                   <p className="text-3xl font-extrabold text-slate-900">{pendingProperties.length}</p>
                   <p className="text-xs text-slate-400                   mt-1">{t("hintPendingProperties")}</p>
                 </div>
-                <button onClick={() => setTab("properties")} className="mt-4 text-xs font-bold text-amber-600 hover:text-amber-700 text-left">
+                <button onClick={() => setTab("properties")} className="mt-2 min-h-11 text-xs font-bold text-amber-600 hover:text-amber-700 text-left">
                                     {t("reviewListingsLink")}
                 </button>
               </div>
@@ -1705,7 +1715,7 @@ export default function AdminConsolePage() {
                   <p className="text-3xl font-extrabold text-slate-900">{disputes.length}</p>
                   <p className="text-xs text-slate-400                   mt-1">{t("hintOpenDisputes")}</p>
                 </div>
-                <button onClick={() => setTab("disputes")} className="mt-4 text-xs font-bold text-amber-600 hover:text-amber-700 text-left">
+                <button onClick={() => setTab("disputes")} className="mt-2 min-h-11 text-xs font-bold text-amber-600 hover:text-amber-700 text-left">
                                     {t("manageEscrowLink")}
                 </button>
               </div>
@@ -1723,7 +1733,7 @@ export default function AdminConsolePage() {
                   </p>
                   <p className="text-xs text-slate-400                   mt-1">{t("hintWelfare")}</p>
                 </div>
-                <button onClick={() => setTab("welfare")} className="mt-4 text-xs font-bold text-amber-600 hover:text-amber-700 text-left">
+                <button onClick={() => setTab("welfare")} className="mt-2 min-h-11 text-xs font-bold text-amber-600 hover:text-amber-700 text-left">
                                     {t("reviewWelfareLink")}
                 </button>
               </div>
@@ -1742,7 +1752,8 @@ export default function AdminConsolePage() {
             </div>
           ) : (
             pendingProperties.map((p) => {
-              const photo = p.photos?.find((ph) => ph.is_primary) || p.photos?.[0];
+              // A video can't be shown in an <img>, so the review thumbnail is the primary photo, else the first photo.
+              const photo = p.photos?.find((ph) => ph.is_primary && ph.media_type === "PHOTO") || p.photos?.find((ph) => ph.media_type === "PHOTO");
               return (
                 <div
                   key={p.id}
@@ -1984,6 +1995,29 @@ export default function AdminConsolePage() {
                     className="bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold px-4 py-2 rounded-xl transition-colors cursor-pointer"
                   >
                     {t("revokeTechnician")}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {rejectedTechnicians.length > 0 && (
+            <div className="space-y-3 pt-4">
+              <h3 className="text-sm font-black uppercase tracking-widest text-slate-500">{t("rejectedTechniciansTitle")}</h3>
+              {rejectedTechnicians.map((tech) => (
+                <div key={tech.id} className="border border-slate-200/80 rounded-2xl p-4 bg-white shadow-sm flex items-center justify-between flex-wrap gap-3">
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-slate-900 text-sm">{tech.user_name}</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {tech.specialties.map((s) => taskln.category(s)).join(", ") || t("noneLabel")}
+                    </p>
+                    <p className="text-xs text-rose-700 mt-1 break-words">{t("technicianReasonLabel")}: {tech.rejection_reason}</p>
+                  </div>
+                  <button
+                    onClick={() => handleVerifyTechnician(tech.id)}
+                    className="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold px-4 py-2 rounded-xl transition-colors cursor-pointer"
+                  >
+                    {t("reverifyTechnician")}
                   </button>
                 </div>
               ))}
@@ -3236,6 +3270,7 @@ export default function AdminConsolePage() {
 
       {/* ================= TAB: FAQ MANAGEMENT ================= */}
       {tab === "faqs" && <AdminFaqManager />}
+      {tab === "suggestions" && token && <AdminSuggestionBox token={token} />}
 
       {/* ================= TAB: CELEBRATORY GREETINGS SETTINGS ================= */}
       {tab === "greetings" && (

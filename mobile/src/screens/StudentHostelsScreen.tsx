@@ -3,6 +3,8 @@ import { View, Text, FlatList, StyleSheet, ActivityIndicator, TouchableOpacity }
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { searchStudentHostels, StudentHostel } from "../lib/api";
+import StayCover from "../components/StayCover";
+import MediaGalleryModal from "../components/MediaGalleryModal";
 import { useI18n } from "../i18n";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 
@@ -11,6 +13,7 @@ export default function StudentHostelsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [hostels, setHostels] = useState<StudentHostel[]>([]);
   const [loading, setLoading] = useState(true);
+  const [viewing, setViewing] = useState<StudentHostel | null>(null);
 
   useEffect(() => {
     searchStudentHostels()
@@ -28,6 +31,7 @@ export default function StudentHostelsScreen() {
   }
 
   return (
+    <>
     <FlatList
       data={hostels}
       keyExtractor={(item) => item.id}
@@ -45,9 +49,12 @@ export default function StudentHostelsScreen() {
       ListEmptyComponent={<Text style={styles.empty}>No student hostels are listed yet.</Text>}
       renderItem={({ item }) => (
         <View style={styles.card}>
-          <View style={styles.imagePlaceholder}>
-            <Text style={styles.imagePlaceholderText}>No photo yet</Text>
-          </View>
+          <TouchableOpacity
+            disabled={(item.photos?.length ?? 0) === 0} onPress={() => setViewing(item)}
+            accessibilityRole="button" accessibilityLabel={t("gallery.openMedia")}
+          >
+            <StayCover media={item.photos} />
+          </TouchableOpacity>
           <View style={styles.cardBody}>
             <Text style={styles.location}>{item.quarter_name}</Text>
             <Text style={styles.unitCount}>{item.units.length} unit{item.units.length === 1 ? "" : "s"} available</Text>
@@ -60,6 +67,10 @@ export default function StudentHostelsScreen() {
         </View>
       )}
     />
+    <MediaGalleryModal
+      visible={viewing !== null} title={viewing?.quarter_name ?? ""} media={viewing?.photos ?? []} onClose={() => setViewing(null)}
+    />
+    </>
   );
 }
 
